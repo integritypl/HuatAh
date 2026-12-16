@@ -1,0 +1,239 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const H = require('../src/engine.js');
+
+const cfg = (n = 4, kind = 'bot', maxRounds = 0) => ({
+  players: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, kind, token: i, color: '#000' })),
+  maxRounds,
+});
+
+function invariants(s) {
+  const N = H.N;
+  for (let i = 0; i < N; i++) {
+    const q = H.SQ[i];
+    if (!H.BUYABLE(q)) { assert.strictEqual(s.own[i], -1, 'non-buyable owned ' + i); continue; }
+    if (s.own[i] >= 0) assert.ok(!s.players[s.own[i]].out, 'bankrupt owner at ' + i);
+    if (s.own[i] < 0) { assert.strictEqual(s.lvl[i], 0); assert.strictEqual(s.mort[i], false); }
+    assert.ok(s.lvl[i] >= 0 && s.lvl[i] <= 5);
+    if (s.lvl[i] > 0) {
+      assert.ok(H.groupOwned(s, q.group, s.own[i]), 'storeys without set at ' + q.name);
+      assert.ok(!s.mort[i]);
+      const g = H.GROUP_SQ[q.group].map((j) => s.lvl[j]);
+      assert.ok(Math.max(...g) - Math.min(...g) <= 1, 'uneven building ' + q.group + ' ' + g);
+    }
+  }
+  s.players.forEach((p) => {
+    if (!p.out && s.phase !== 'debt') assert.ok(p.cash >= 0, p.name + ' negative cash ' + p.cash);
+    assert.ok(Number.isFinite(p.cash));
+    assert.ok(p.pos >= 0 && p.pos < N);
+  });
+}
+
+function playBots(seed, opts = {}) {
+  const s = H.newGame(cfg(opts.n || 4, 'bot', opts.maxRounds || 0), seed);
+  if (opts.human) s.players[0].kind = 'human';
+  s.botStyle = opts.style || 'kiasu';
+  let steps = 0;
+  while (s.phase !== 'over' && steps < 60000) {
+    if (s.phase === 'deal') H.answerProposal(s, steps % 2 === 0); else H.botStep(s);
+    steps++;
+    invariants(s);
+    if (s.round > 400) break;
+  }
+  return { s, steps };
+}
+
+test('board has 36 squares with corners in place', () => {
+  assert.strictEqual(H.N, 36);
+  assert.strictEqual(H.SQ[0].type, 'payday');
+  assert.strictEqual(H.SQ[H.TEKONG].type, 'tekong');
+  assert.strictEqual(H.SQ[H.HAWKER].type, 'hawker');
+  assert.strictEqual(H.SQ[H.GOTEKONG].type, 'gotekong');
+  assert.strictEqual(H.SQ.filter((q) => q.type === 'prop').length, 20);
+  assert.strictEqual(H.SQ.filter((q) => q.type === 'mrt').length, 4);
+  // card goto targets point at the right squares
+  [...H.ANG, ...H.KOPI].forEach((c) => {
+    if (c.act[0] === 'goto') assert.ok(H.SQ[c.act[1]], c.text);
+  });
+  const names = { 9: 'Punggol', 34: 'Sentosa Cove', 32: 'Orchard Road', 18: 'Hawker Centre', 29: 'Marina Bay', 21: 'Holland Village', 24: 'Katong', 0: 'Payday' };
+  Object.entries(names).forEach(([i, n]) => assert.strictEqual(H.SQ[i].name, n));
+});
+
+test('rent ladder rises with storeys and prices', () => {
+  H.SQ.filter((q) => q.type === 'prop').forEach((q) => {
+    for (let k = 1; k < q.rents.length; k++) assert.ok(q.rents[k] > q.rents[k - 1], q.name);
+  });
+});
+
+test('payday when passing start', () => {
+  const s = H.newGame(cfg(2, 'human'), 1);
+  s.players[0].pos = 34;
+  H.roll(s, [1, 2]); // to 1
+  assert.strictEqual(s.players[0].pos, 1);
+  assert.strictEqual(s.players[0].cash, H.START_CASH + H.PAYDAY);
+});
+
+test('buy, set bonus, rent paid', () => {
+  const s = H.newGame(cfg(2, 'human'), 2);
+  s.own[1] = 0; s.own[3] = 0;
+  s.turn = 1; s.players[1].pos = 34;
+  const ev = H.roll(s, [1, 2]); // lands on 1 Jurong West
+  const rent = H.SQ[1].rents[1];
+  assert.ok(ev.some((e) => e.t === 'rent' && e.amt === rent));
+  assert.strictEqual(s.players[1].cash, H.START_CASH + H.PAYDAY - rent);
+  assert.strictEqual(s.players[0].cash, H.START_CASH + rent);
+});
+
+test('doubles give another roll, three doubles send to Tekong', () => {
+  const s = H.newGame(cfg(2, 'human'), 3);
+  H.roll(s, [1, 1]); if (s.phase === 'buy') H.decline(s);
+  H.endTurn(s); assert.strictEqual(s.turn, 0); assert.strictEqual(s.phase, 'roll');
+  H.roll(s, [2, 2]); if (s.phase === 'buy') H.decline(s);
+  if (s.phase === 'debt') H.payDebt(s);
+  H.endTurn(s);
+  H.roll(s, [3, 3]);
+  assert.ok(s.players[0].jail);
+  assert.strictEqual(s.players[0].pos, H.TEKONG);
+  H.endTurn(s); assert.strictEqual(s.turn, 1);
+});
+
+test('tekong: pay to leave, or leave after 3 tries', () => {
+  const s = H.newGame(cfg(2, 'human'), 4);
+  s.players[0].jail = true; s.players[0].pos = H.TEKONG;
+  H.roll(s, [1, 2]); assert.ok(s.players[0].jail); H.endTurn(s); H.roll(s, [1, 2]); if (s.phase === 'buy') H.decline(s); H.endTurn(s);
+  H.roll(s, [1, 3]); assert.ok(s.players[0].jail); H.endTurn(s); H.roll(s, [1, 2]); if (s.phase === 'buy') H.decline(s); H.endTurn(s);
+  H.roll(s, [1, 4]); // third try: pays bail and moves
+  assert.ok(!s.players[0].jail);
+  assert.strictEqual(s.players[0].pos, H.TEKONG + 5);
+  const s2 = H.newGame(cfg(2, 'human'), 5);
+  s2.players[0].jail = true; s2.players[0].pos = H.TEKONG;
+  H.jailPay(s2); assert.ok(!s2.players[0].jail); assert.strictEqual(s2.players[0].cash, H.START_CASH - H.BAIL);
+});
+
+test('even building and selling', () => {
+  const s = H.newGame(cfg(2, 'human'), 6);
+  [1, 3].forEach((i) => (s.own[i] = 0));
+  assert.ok(H.canBuild(s, 1));
+  H.build(s, 1);
+  assert.ok(!H.canBuild(s, 1), 'must build evenly');
+  assert.ok(H.canBuild(s, 3));
+  H.build(s, 3); H.build(s, 1);
+  assert.ok(!H.canSell(s, 3)); assert.ok(H.canSell(s, 1));
+  assert.ok(!H.canMortgage(s, 1));
+});
+
+test('debt then bankruptcy hands assets to creditor', () => {
+  const s = H.newGame(cfg(2, 'human'), 7);
+  s.own[35] = 1; s.lvl[35] = 5; s.own[32] = 1; s.own[34] = 1; s.lvl[32] = 5; s.lvl[34] = 5;
+  s.players[0].cash = 100; s.own[1] = 0;
+  s.players[0].pos = 33;
+  H.roll(s, [1, 1]); // lands on 35 with tower
+  assert.ok(s.players[0].out);
+  assert.strictEqual(s.own[1], 1);
+  assert.strictEqual(s.phase, 'over');
+  assert.strictEqual(s.winner, 1);
+});
+
+test('debt phase lets player raise cash then pay', () => {
+  const s = H.newGame(cfg(2, 'human'), 8);
+  s.own[35] = 1;
+  s.players[0].cash = 100; s.own[1] = 0; s.own[3] = 0; s.own[5] = 0;
+  s.players[0].pos = 33;
+  H.roll(s, [1, 1]);
+  assert.strictEqual(s.phase, 'debt');
+  H.mortgage(s, 5);
+  H.payDebt(s);
+  assert.strictEqual(s.phase, 'end');
+  assert.ok(s.players[0].cash >= 0);
+});
+
+test('trade swaps squares and cash; bot refuses bad deals', () => {
+  const s = H.newGame(cfg(2, 'human'), 9);
+  s.own[1] = 0; s.own[3] = 1;
+  const bad = { from: 0, to: 1, give: [], get: [3], cashGive: 0, cashGet: 0 };
+  assert.ok(!H.botJudge(s, bad).ok);
+  const good = { from: 0, to: 1, give: [], get: [3], cashGive: 4000, cashGet: 0 };
+  assert.ok(H.botJudge(s, good).ok);
+  H.applyTrade(s, good);
+  assert.strictEqual(s.own[3], 0);
+  assert.strictEqual(s.players[0].cash, H.START_CASH - 4000);
+});
+
+test('500 all-bot games finish cleanly with invariants held', () => {
+  let ended = 0, totalRounds = 0;
+  for (let seed = 1; seed <= 500; seed++) {
+    const { s } = playBots(seed, { n: 2 + (seed % 3), maxRounds: seed % 2 ? 25 : 0, style: seed % 4 ? 'kiasu' : 'chill' });
+    if (s.phase === 'over') { ended++; totalRounds += s.round; assert.ok(s.winner >= 0); }
+  }
+  assert.ok(ended >= 480, 'games ended: ' + ended);
+  console.log('ended', ended, 'avg rounds', (totalRounds / ended).toFixed(1));
+});
+
+test('bankruptcy games: unlimited rounds mostly end with one survivor', () => {
+  let ended = 0, rounds = [];
+  for (let seed = 1000; seed < 1200; seed++) {
+    const { s } = playBots(seed, { n: 3, human: seed % 2 === 0 });
+    if (s.phase === 'over') { ended++; rounds.push(s.round); }
+  }
+  rounds.sort((a, b) => a - b);
+  console.log('unlimited: ended', ended, '/200 median rounds', rounds[rounds.length >> 1]);
+  assert.ok(ended >= 190);
+});
+
+test('bot offers a set-completing deal to a human, who can accept', () => {
+  const s = H.newGame(cfg(2, 'bot'), 11);
+  s.players[0].kind = 'human';
+  s.turn = 1; s.own[1] = 1; s.own[3] = 0;
+  const ev = H.botStep(s);
+  assert.strictEqual(s.phase, 'deal', JSON.stringify(ev));
+  assert.ok(s.proposal.cashGive > 0);
+  H.answerProposal(s, true);
+  assert.strictEqual(s.own[3], 1);
+  assert.strictEqual(s.phase, 'roll');
+});
+
+test('breaking news fires every 3 rounds, changes rent for one round, then ends', () => {
+  let seen = 0, boosted = 0, cleared = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const s = H.newGame(cfg(3, 'bot', 12), seed);
+    let guard = 0, newsRounds = [];
+    while (s.phase !== 'over' && guard++ < 4000) {
+      const ev = H.botStep(s);
+      for (const e of ev) {
+        if (e.t === 'news') {
+          seen++; newsRounds.push(s.round);
+          assert.strictEqual(s.round % 3, 0);
+          assert.ok(H.NEWS[e.idx] && e.head && e.text);
+          if (s.news) {
+            const g = s.news.g[0], i = H.GROUP_SQ[g][0];
+            const saved = [s.own[i], s.lvl[i], s.mort[i]];
+            s.own[i] = 0; s.lvl[i] = 0; s.mort[i] = false;
+            const withNews = H.rentFor(s, i, 7), n = s.news; s.news = null;
+            const plain = H.rentFor(s, i, 7); s.news = n;
+            [s.own[i], s.lvl[i], s.mort[i]] = saved;
+            assert.strictEqual(withNews, Math.round((plain * n.m) / 10) * 10);
+            boosted++;
+          }
+        }
+        if (e.t === 'newsEnd') { cleared++; assert.strictEqual(s.news, null); }
+      }
+    }
+    assert.strictEqual(new Set(newsRounds).size, newsRounds.length, 'one headline per round at most');
+    s.players.forEach((p) => assert.ok(Number.isFinite(p.cash)));
+  }
+  assert.ok(seen > 40, 'news seen ' + seen);
+  assert.ok(boosted > 5 && cleared > 5, 'boosted ' + boosted + ' cleared ' + cleared);
+});
+
+test('completing a set or all MRT lines fires an Estate Boss event', () => {
+  const s = H.newGame(cfg(2, 'human'), 7);
+  const g = 'A', sq = H.GROUP_SQ[g];
+  sq.slice(1).forEach((i) => (s.own[i] = 0));
+  s.players[0].pos = sq[0]; s.phase = 'buy'; s.players[0].cash = 99999;
+  const ev = H.buy(s);
+  assert.ok(ev.some((e) => e.t === 'set' && e.p === 0 && e.g === g));
+  const m = H.SQ.filter((q) => q.type === 'mrt').map((q) => q.i);
+  m.slice(1).forEach((i) => (s.own[i] = 0));
+  s.players[0].pos = m[0]; s.phase = 'buy';
+  assert.ok(H.buy(s).some((e) => e.t === 'set' && e.g === 'MRT'));
+});

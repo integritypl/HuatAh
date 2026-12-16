@@ -1,0 +1,794 @@
+/* Huat Ah! game engine. Pure logic, no DOM. Money is in $k (1000 = $1M). */
+var Huat = (() => {
+  // ---------- Board ----------
+  const GROUPS = {
+    A: { name: 'BTO West', color: '#8a5a3c', house: 500, tier: 'hdb' },
+    B: { name: 'BTO North East', color: '#4fb3d9', house: 500, tier: 'hdb' },
+    C: { name: 'Resale Mature Estates', color: '#d1478f', house: 1000, tier: 'hdb' },
+    D: { name: 'Million-dollar Resale', color: '#f08a24', house: 1000, tier: 'hdb' },
+    E: { name: 'City Fringe Condos', color: '#e23b3b', house: 1500, tier: 'condo' },
+    F: { name: 'Downtown Condos', color: '#f2c21b', house: 1500, tier: 'condo' },
+    G: { name: 'Landed & GCB', color: '#1f9d55', house: 2000, tier: 'gcb' },
+  };
+  const MRT_COLORS = { NS: '#d42e12', EW: '#009645', CC: '#fa9e0d', TE: '#9d5b25' };
+  const P = (name, group, price, short) => ({ type: 'prop', name, group, price, short: short || name });
+  const SQ = [
+    { type: 'payday', name: 'Payday', short: 'Payday' },
+    P('Jurong West', 'A', 600, 'Jurong W'),
+    { type: 'ang', name: 'Ang Bao', short: 'Ang Bao' },
+    P('Woodlands', 'A', 700),
+    { type: 'tax', name: 'GST', short: 'GST 9%', amount: 900, note: 'Pay $900k GST on your shopping spree' },
+    { type: 'mrt', name: 'North-South Line', short: 'NS Line', line: 'NS', price: 2000 },
+    P('Yishun', 'B', 1000),
+    { type: 'kopi', name: 'Kopi Talk', short: 'Kopi Talk' },
+    P('Sengkang', 'B', 1000),
+    P('Punggol', 'B', 1200),
+    { type: 'util', name: 'Senoko Power Station', short: 'Senoko Power', price: 1500, kind: 'power' },
+    P('Tampines', 'C', 1400),
+    P('Bedok', 'C', 1400),
+    { type: 'tekong', name: 'Pulau Tekong', short: 'Tekong' },
+    P('Toa Payoh', 'C', 1600, 'Toa Payoh'),
+    { type: 'mrt', name: 'East-West Line', short: 'EW Line', line: 'EW', price: 2000 },
+    P('Bishan', 'D', 1800),
+    P('Queenstown', 'D', 1800, 'Queenstwn'),
+    { type: 'hawker', name: 'Hawker Centre', short: 'Hawker' },
+    P('Tiong Bahru', 'D', 2000, 'Tiong Bahru'),
+    { type: 'ang', name: 'Ang Bao', short: 'Ang Bao' },
+    P('Holland Village', 'E', 2200, 'Holland V'),
+    P('Novena', 'E', 2200),
+    { type: 'mrt', name: 'Circle Line', short: 'Circle Line', line: 'CC', price: 2000 },
+    P('Katong', 'E', 2400),
+    { type: 'util', name: 'Marina Barrage', short: 'Marina Barrage', price: 1500, kind: 'water' },
+    P('River Valley', 'F', 2600, 'River Valley'),
+    { type: 'kopi', name: 'Kopi Talk', short: 'Kopi Talk' },
+    P('Tanjong Pagar', 'F', 2600, 'Tg Pagar'),
+    P('Marina Bay', 'F', 2800, 'Marina Bay'),
+    { type: 'tax', name: 'ERP Gantry', short: 'ERP', amount: 500, note: 'Peak hour ERP. Pay $500k' },
+    { type: 'gotekong', name: 'Kena ICT!', short: 'Kena ICT!' },
+    P('Orchard Road', 'G', 3200, 'Orchard Rd'),
+    { type: 'mrt', name: 'Thomson-East Coast Line', short: 'TE Line', line: 'TE', price: 2000 },
+    P('Sentosa Cove', 'G', 3500, 'Sentosa Cove'),
+    P('Nassim Road', 'G', 4000, 'Nassim Rd'),
+  ];
+  const N = SQ.length; // 36
+  const TEKONG = 13, HAWKER = 18, GOTEKONG = 31;
+  const PAYDAY = 2000, START_CASH = 15000, BAIL = 500;
+  const RENT_MULT = [1, 2, 6, 18, 45, 65, 85]; // [base, full set, 1..4 storeys, tower]
+  const MRT_RENT = [0, 250, 500, 1000, 2000];
+  const LEVEL_NAMES = ['', '1 storey', '2 storeys', '3 storeys', '4 storeys', 'Tower'];
+
+  SQ.forEach((s, i) => {
+    s.i = i;
+    if (s.type === 'prop') {
+      s.base = Math.round((s.price * 0.08) / 10) * 10;
+      s.houseCost = GROUPS[s.group].house;
+      s.rents = RENT_MULT.map((m) => Math.round((s.base * m) / 10) * 10);
+    }
+  });
+  const GROUP_SQ = {};
+  SQ.forEach((s) => { if (s.type === 'prop') (GROUP_SQ[s.group] = GROUP_SQ[s.group] || []).push(s.i); });
+  const BUYABLE = (s) => s.type === 'prop' || s.type === 'mrt' || s.type === 'util';
+
+  // ---------- Cards ----------
+  const ANG = [
+    { text: 'Grandma\'s Chinese New Year ang bao is extra thick this year. Collect $500k.', act: ['cash', 500] },
+    { text: 'GST Voucher credited to your account. Collect $300k.', act: ['cash', 300] },
+    { text: 'Struck 4D with your car plate number! Collect $1M.', act: ['cash', 1000], huat: true },
+    { text: 'Your BTO ballot finally kena! Advance to Punggol.', act: ['goto', 9] },
+    { text: 'Year-end bonus came early. Advance to Payday.', act: ['goto', 0] },
+    { text: 'Wedding dinner season. Pay $300k in ang bao.', act: ['cash', -300] },
+    { text: 'Housewarming party at your place! Every player gives you $100k.', act: ['each', 100] },
+    { text: 'CPF top-up from the government. Collect $400k.', act: ['cash', 400] },
+    { text: 'Durian season. Mao Shan Wang for the whole family. Pay $200k.', act: ['cash', -200] },
+    { text: 'Exemption letter! Keep this card to leave Tekong for free.', act: ['free'] },
+    { text: 'Kids\' tuition fees. Pay $500k.', act: ['cash', -500] },
+    { text: 'Your stocks huat! Collect $600k.', act: ['cash', 600], huat: true },
+    { text: 'IPPT Gold! Collect $200k award money.', act: ['cash', 200] },
+    { text: 'Clinic bill after eating too much chilli crab. Pay $150k.', act: ['cash', -150] },
+    { text: 'You won the lucky draw at the company D&D. Collect $250k.', act: ['cash', 250] },
+    { text: 'Your old condo kena en bloc! Collect $1.5M.', act: ['cash', 1500], huat: true },
+    { text: 'Sold your resale flat with cash over valuation. Collect $700k.', act: ['cash', 700], huat: true },
+    { text: 'Atas staycation at Sentosa. Advance to Sentosa Cove.', act: ['goto', 34] },
+    { text: 'You bought chip stocks right before Leather Jacket Uncle\'s keynote. To the moon! Collect $1.2M.', act: ['cash', 1200], huat: true },
+    { text: 'Your durian stall video went viral overnight. Collect $400k.', act: ['cash', 400] },
+    { text: 'Won the chope war with just one umbrella. Every player gives you $100k for respect.', act: ['each', 100] },
+    { text: 'Singapore passport top in the world again. Fly to Payday.', act: ['goto', 0] },
+    { text: 'Ah Ma found $300k of old notes inside her mattress. Collect $300k.', act: ['cash', 300] },
+    { text: 'Your "AI startup" is just a spreadsheet. Investors still give you $800k.', act: ['cash', 800], huat: true },
+    { text: 'Sold your NDP funpack on the resale market. Collect $150k.', act: ['cash', 150] },
+    { text: 'Your cat video got 2 million views. Brand deal! Collect $500k.', act: ['cash', 500] },
+  ];
+
+  // Market news: a headline every 3 rounds. g = groups hit, m = rent multiplier for one round, cash = paid to everyone.
+  const NEWS = [
+    { head: 'Leather Jacket Uncle opens AI chip HQ at one-north', text: '"The more you buy, the more you save!" Downtown condo rents x2 this round.', g: ['F'], m: 2, jacket: true },
+    { head: 'Leather Jacket Uncle spotted at Lau Pa Sat', text: 'He buys satay for the whole hawker centre. Everyone collects $200k.', cash: 200, jacket: true },
+    { head: 'Leather Jacket Uncle buys every GPU in Sim Lim Square', text: 'Your old gaming PC is suddenly worth more than your car. Everyone collects $300k.', cash: 300, jacket: true },
+    { head: 'Leather Jacket Uncle says "BTO is the new GPU"', text: 'Everyone rushes to ballot. BTO rents x2 this round.', g: ['A', 'B'], m: 2, jacket: true },
+    { head: 'Tengah BTO launch 12 times oversubscribed', text: 'Young couples queue in 3 lines. BTO rents x2 this round.', g: ['A', 'B'], m: 2 },
+    { head: 'Cooling measures! ABSD up again', text: 'Condo buyers wah lau. Condo rents halved this round.', g: ['E', 'F'], m: 0.5 },
+    { head: 'Toa Payoh flat sells for $1.6M, new record', text: 'Uncle refuses to sell for less. Resale rents x2 this round.', g: ['C', 'D'], m: 2 },
+    { head: 'Mystery buyer pays $88M for a GCB', text: 'Rumour says it is a crypto bro. Landed rents x2 this round.', g: ['G'], m: 2 },
+    { head: 'Crypto winter hits the landed estates', text: 'Lambo owners fire-sale their bungalows. Landed rents halved this round.', g: ['G'], m: 0.5 },
+    { head: 'Mortgage rates go up again', text: 'Everyone pays the bank $200k. Bank says thank you.', cash: -200 },
+    { head: 'Haze season is back', text: 'Everyone stays home and orders bubble tea delivery. Everyone pays $100k.', cash: -100 },
+    { head: 'National Day Rally gives bigger CPF grant', text: 'PM says "steady lah". Everyone collects $300k.', cash: 300 },
+    { head: 'Ah Gong strikes 4D jackpot', text: 'Whole family gets ang bao. Everyone collects $250k.', cash: 250 },
+    { head: 'Resale prices crash after AI replaces all property agents', text: 'Resale rents halved this round.', g: ['C', 'D'], m: 0.5 },
+    { head: 'Leather Jacket Uncle signs a fan\'s HDB letterbox', text: 'Queue at the void deck goes round 3 blocks. Resale rents x2 this round.', g: ['C', 'D'], m: 2, jacket: true },
+    { head: 'Leather Jacket Uncle\'s keynote runs 3 hours overtime', text: 'Everyone takes MC to watch. Everyone pays $150k in lost OT.', cash: -150, jacket: true },
+    { head: 'Netizens discover the Toa Payoh dragon playground is "vintage"', text: 'Mature estate fever! Resale rents x2 this round.', g: ['C'], m: 2 },
+    { head: 'Durian prices crash, uncles celebrate', text: 'Everyone saves on Mao Shan Wang. Everyone collects $150k.', cash: 150 },
+    { head: 'Property agent posts "rare unit, must view" for the 47th time', text: 'Nobody believes him. Condo rents halved this round.', g: ['E', 'F'], m: 0.5 },
+    { head: 'Orchard Road named "most atas street in Asia"', text: 'Tourists everywhere. City fringe condo rents x2 this round.', g: ['E'], m: 2 },
+  ];
+  const KOPI = [
+    { text: 'Uncle at the kopitiam says Orchard is the place. Advance to Orchard Road.', act: ['goto', 32] },
+    { text: 'Train fault! Take the next MRT line ahead. If someone owns it, pay double.', act: ['nextmrt'] },
+    { text: 'Uncle says sell before the cooling measures! Go back 3 spaces.', act: ['back', 3] },
+    { text: 'ICT call-up! Report straight to Tekong. No Payday.', act: ['tekong'] },
+    { text: 'You chope a table with a tissue packet. Go to the Hawker Centre.', act: ['goto', 18] },
+    { text: 'New cooling measures! Pay $250k per storey and $1M per tower you own.', act: ['repairs', 250, 1000] },
+    { text: 'ERP rates went up again. Pay $150k.', act: ['cash', -150] },
+    { text: 'COE renewal for the family car. Pay $1M.', act: ['cash', -1000] },
+    { text: 'Rooftop bar date night. Advance to Marina Bay.', act: ['goto', 29] },
+    { text: 'Weekend brunch hunt. Advance to Holland Village.', act: ['goto', 21] },
+    { text: 'Exemption letter! Keep this card to leave Tekong for free.', act: ['free'] },
+    { text: 'Caught littering at the void deck. Fine $200k.', act: ['cash', -200] },
+    { text: 'Brought durian onto the MRT. Fine $500k.', act: ['cash', -500] },
+    { text: 'Your chope-d seat at the hawker centre held! Everyone pays you $50k for the jealousy.', act: ['each', 50] },
+    { text: 'Grab a kopi peng. Advance to the nearest MRT line.', act: ['nextmrt1'] },
+    { text: 'Your BTO hit MOP! Time to upgrade. Advance to Katong.', act: ['goto', 24] },
+    { text: 'Agent fee and stamp duty for your new place. Pay $600k.', act: ['cash', -600] },
+    { text: 'BTO delayed again. Rent a room for another year. Pay $300k.', act: ['cash', -300] },
+    { text: 'Sold your old sofa online and the buyer was a scammer. Pay $100k.', act: ['cash', -100] },
+    { text: 'Caught by Congress for sleeping with a spy! Lawyer fees, pay $800k.', act: ['cash', -800] },
+    { text: 'Leather Jacket Uncle sold you an "AI chip" at the pasar malam. Trust me bro. Pay $400k.', act: ['cash', -400] },
+    { text: 'Queued 6 hours for a limited-edition plushie. Pay $200k.', act: ['cash', -200] },
+    { text: 'Believed the scam message your auntie forwarded to the family chat. Pay $300k.', act: ['cash', -300] },
+    { text: 'Uncle at the void deck says AI will take your job. Panic and go back 3 spaces.', act: ['back', 3] },
+    { text: 'Said "can can" to your boss on a Friday 6pm. OT all weekend. Pay $150k.', act: ['cash', -150] },
+    { text: 'Replied-all "ok noted" to the whole ministry. Go to Tekong to hide.', act: ['tekong'] },
+    { text: 'Your Ah Ma joined the family chat and voice-noted everyone at 5am. Pay $100k for earplugs.', act: ['cash', -100] },
+    { text: 'Bought a $40 durian puff that went viral. It was mid. Pay $50k in regret.', act: ['cash', -50] },
+  ];
+
+  // ---------- RNG ----------
+  function rng(s) { // mulberry32
+    s.seed = (s.seed + 0x6d2b79f5) | 0;
+    let t = s.seed;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  const shuffle = (s, n) => { const a = [...Array(n).keys()]; for (let i = n - 1; i > 0; i--) { const j = Math.floor(rng(s) * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+  // ---------- Setup ----------
+  function newGame(cfg, seed) {
+    const s = {
+      v: 1,
+      seed: (seed == null ? (Date.now() ^ (Math.random() * 1e9)) : seed) | 0,
+      players: cfg.players.map((p, i) => ({
+        id: i, name: p.name, kind: p.kind, token: p.token, color: p.color,
+        cash: START_CASH, pos: 0, jail: false, jailTurns: 0, free: 0, out: false, doubles: 0,
+      })),
+      own: Array(N).fill(-1), lvl: Array(N).fill(0), mort: Array(N).fill(false),
+      turn: 0, phase: 'roll', round: 1, maxRounds: cfg.maxRounds || 0, botStyle: cfg.botStyle || 'kiasu',
+      decks: {}, dice: [0, 0], debt: null, winner: -1, again: false, lastCard: null, turns: 0,
+    };
+    s.decks.ang = shuffle(s, ANG.length);
+    s.decks.kopi = shuffle(s, KOPI.length);
+    s.decks.news = shuffle(s, NEWS.length);
+    s.news = null;
+    s.decks.angOut = []; s.decks.kopiOut = []; // held exemption cards (not in deck)
+    return s;
+  }
+
+  // ---------- Helpers ----------
+  const cur = (s) => s.players[s.turn];
+  const fmt = (k) => {
+    const neg = k < 0; k = Math.abs(k);
+    const t = k >= 1000 ? '$' + (Math.round(k / 10) / 100).toString() + 'M' : '$' + k + 'k';
+    return (neg ? '-' : '') + t;
+  };
+  const owns = (s, p, i) => s.own[i] === p;
+  const groupOwned = (s, g, p) => GROUP_SQ[g].every((i) => s.own[i] === p);
+  const countType = (s, p, type) => SQ.filter((q) => q.type === type && s.own[q.i] === p).length;
+  const newsMult = (s, g) => (s.news && s.news.g && s.news.g.includes(g) ? s.news.m : 1);
+  function drawNews(s, ev) {
+    if (!s.decks.news || !s.decks.news.length) s.decks.news = shuffle(s, NEWS.length);
+    const idx = s.decks.news.shift();
+    const n = NEWS[idx];
+    s.news = n.g ? { idx, g: n.g, m: n.m, until: s.round + 1 } : null;
+    ev.push({ t: 'news', idx, head: n.head, text: n.text, jacket: !!n.jacket, good: n.m ? n.m > 1 : n.cash > 0 });
+    if (n.cash) {
+      s.players.forEach((o, k) => {
+        if (o.out || s.phase === 'over') return;
+        if (n.cash > 0) addCash(s, k, n.cash, 'News', ev);
+        else if (o.cash >= -n.cash) addCash(s, k, n.cash, 'News', ev);
+        else { const left = o.cash; if (left > 0) addCash(s, k, -left, 'News', ev); }
+      });
+    }
+  }
+  function rentFor(s, i, diceTotal, mult = 1) {
+    const q = SQ[i], o = s.own[i];
+    if (o < 0 || s.mort[i]) return 0;
+    if (q.type === 'prop') {
+      const l = s.lvl[i];
+      const r = l > 0 ? q.rents[l + 1] : groupOwned(s, q.group, o) ? q.rents[1] : q.rents[0];
+      const nm = newsMult(s, q.group);
+      return nm === 1 ? r : Math.round((r * nm) / 10) * 10;
+    }
+    if (q.type === 'mrt') return MRT_RENT[countType(s, o, 'mrt')] * mult;
+    if (q.type === 'util') return diceTotal * (mult > 1 ? 100 : countType(s, o, 'util') === 2 ? 100 : 40);
+    return 0;
+  }
+  const mortValue = (i) => Math.round(SQ[i].price / 2);
+  const unmortCost = (i) => Math.round(mortValue(i) * 1.1 / 10) * 10;
+  function liquidValue(s, p) { // cash obtainable by selling everything
+    let v = 0;
+    SQ.forEach((q) => {
+      if (s.own[q.i] !== p) return;
+      if (q.type === 'prop') v += (s.lvl[q.i] * q.houseCost) / 2;
+      if (!s.mort[q.i]) v += mortValue(q.i);
+    });
+    return v;
+  }
+  function netWorth(s, p) {
+    let v = s.players[p].cash;
+    SQ.forEach((q) => {
+      if (s.own[q.i] !== p) return;
+      v += s.mort[q.i] ? mortValue(q.i) : q.price;
+      if (q.type === 'prop') v += s.lvl[q.i] * q.houseCost;
+    });
+    return v;
+  }
+  const alive = (s) => s.players.filter((p) => !p.out);
+
+  // ---------- Building rules (even building) ----------
+  function canBuild(s, i, p = s.turn) {
+    const q = SQ[i];
+    if (q.type !== 'prop' || s.own[i] !== p || s.lvl[i] >= 5) return false;
+    if (!groupOwned(s, q.group, p)) return false;
+    const g = GROUP_SQ[q.group];
+    if (g.some((j) => s.mort[j])) return false;
+    const min = Math.min(...g.map((j) => s.lvl[j]));
+    if (s.lvl[i] > min) return false;
+    return s.players[p].cash >= q.houseCost;
+  }
+  function canSell(s, i, p = s.turn) {
+    const q = SQ[i];
+    if (q.type !== 'prop' || s.own[i] !== p || s.lvl[i] <= 0) return false;
+    const max = Math.max(...GROUP_SQ[q.group].map((j) => s.lvl[j]));
+    return s.lvl[i] >= max;
+  }
+  function canMortgage(s, i, p = s.turn) {
+    const q = SQ[i];
+    if (!BUYABLE(q) || s.own[i] !== p || s.mort[i]) return false;
+    if (q.type === 'prop' && GROUP_SQ[q.group].some((j) => s.lvl[j] > 0)) return false;
+    return true;
+  }
+  const canUnmortgage = (s, i, p = s.turn) => s.own[i] === p && s.mort[i] && s.players[p].cash >= unmortCost(i);
+
+  // ---------- Money ----------
+  function addCash(s, p, d, reason, ev) {
+    s.players[p].cash += d;
+    ev.push({ t: 'cash', p, d, reason });
+  }
+  // Try to charge player p `amt`, paying `to` (player index or -1 bank).
+  function charge(s, p, amt, to, reason, ev) {
+    if (amt <= 0) return true;
+    const pl = s.players[p];
+    if (pl.cash >= amt) {
+      addCash(s, p, -amt, reason, ev);
+      if (to >= 0) addCash(s, to, amt, reason, ev);
+      return true;
+    }
+    if (pl.cash + liquidValue(s, p) >= amt) {
+      s.debt = { p, amt, to, reason };
+      s.phase = 'debt';
+      ev.push({ t: 'debt', p, amt, to });
+      return false;
+    }
+    bankrupt(s, p, to, ev);
+    return false;
+  }
+  function bankrupt(s, p, to, ev) {
+    const pl = s.players[p];
+    // sell all storeys to bank
+    let houseCash = 0;
+    SQ.forEach((q) => { if (s.own[q.i] === p && s.lvl[q.i]) { houseCash += (s.lvl[q.i] * q.houseCost) / 2; s.lvl[q.i] = 0; } });
+    const total = pl.cash + houseCash;
+    if (to >= 0) {
+      s.players[to].cash += total;
+      ev.push({ t: 'cash', p: to, d: total, reason: pl.name + ' went bankrupt' });
+      s.players[to].free += pl.free;
+    } else {
+      // return held exemption cards to decks
+    }
+    SQ.forEach((q) => {
+      if (s.own[q.i] !== p) return;
+      if (to >= 0) s.own[q.i] = to; else { s.own[q.i] = -1; s.mort[q.i] = false; }
+    });
+    pl.cash = 0; pl.free = 0; pl.out = true; pl.jail = false;
+    s.debt = null; s.pendingMove = 0;
+    ev.push({ t: 'bankrupt', p, to });
+    ev.push({ t: 'banner', text: 'GG!', sub: pl.name + ' is bankrupt', kind: 'bad' });
+    if (alive(s).length <= 1) finish(s, ev);
+    else if (s.turn === p) { s.phase = 'end'; s.again = false; }
+  }
+  function finish(s, ev) {
+    s.phase = 'over';
+    let best = -1, bv = -Infinity;
+    s.players.forEach((pl, i) => { if (!pl.out) { const v = netWorth(s, i); if (v > bv) { bv = v; best = i; } } });
+    s.winner = best;
+    ev.push({ t: 'over', winner: best });
+  }
+
+  // ---------- Movement ----------
+  function moveTo(s, p, to, ev, opts = {}) {
+    const pl = s.players[p];
+    const from = pl.pos;
+    const passed = !opts.back && !opts.direct && (to < from || (opts.steps && to === from)) ;
+    pl.pos = to;
+    ev.push({ t: 'move', p, from, to, back: !!opts.back, direct: !!opts.direct, steps: opts.steps });
+    if (passed && !opts.noPay) {
+      addCash(s, p, PAYDAY, 'Payday', ev);
+      ev.push({ t: 'banner', text: 'Payday!', sub: '+' + fmt(PAYDAY), kind: 'huat' });
+    }
+  }
+  function sendTekong(s, p, ev) {
+    const pl = s.players[p];
+    pl.pos = TEKONG; pl.jail = true; pl.jailTurns = 0; pl.doubles = 0;
+    ev.push({ t: 'move', p, from: -1, to: TEKONG, direct: true });
+    ev.push({ t: 'banner', text: 'Kena ICT!', sub: pl.name + ' reports to Tekong', kind: 'bad' });
+    s.again = false;
+    s.phase = 'end';
+  }
+
+  function resolve(s, ev, mult = 1) {
+    const p = s.turn, pl = cur(s), q = SQ[pl.pos];
+    s.phase = 'end';
+    if (BUYABLE(q)) {
+      const o = s.own[q.i];
+      if (o < 0) { s.phase = 'buy'; ev.push({ t: 'offer', p, i: q.i }); return; }
+      if (o === p) return;
+      if (s.mort[q.i]) { ev.push({ t: 'log', text: q.name + ' is mortgaged. No rent.' }); return; }
+      const rent = rentFor(s, q.i, s.dice[0] + s.dice[1], mult);
+      ev.push({ t: 'rent', p, to: o, i: q.i, amt: rent });
+      const ok = charge(s, p, rent, o, 'Rent for ' + q.name, ev);
+      if (ok && rent >= 1500) ev.push({ t: 'banner', text: 'Kena!', sub: 'Paid ' + fmt(rent) + ' to ' + s.players[o].name, kind: 'bad', shake: true });
+      return;
+    }
+    if (q.type === 'tax') { charge(s, p, q.amount, -1, q.name, ev); return; }
+    if (q.type === 'gotekong') { sendTekong(s, p, ev); return; }
+    if (q.type === 'ang' || q.type === 'kopi') { drawCard(s, q.type, ev); return; }
+  }
+
+  function drawCard(s, deck, ev) {
+    const list = deck === 'ang' ? ANG : KOPI;
+    let d = s.decks[deck];
+    if (!d.length) { // reshuffle excluding held exemption cards
+      const held = s.decks[deck + 'Out'];
+      d = s.decks[deck] = shuffle(s, list.length).filter((x) => !held.includes(x));
+    }
+    const idx = d.shift();
+    const c = list[idx];
+    const p = s.turn, pl = cur(s);
+    s.lastCard = { deck, idx };
+    ev.push({ t: 'card', deck, idx, text: c.text, p });
+    const [k, a, b] = c.act;
+    if (k === 'free') { pl.free++; s.decks[deck + 'Out'].push(idx); ev.push({ t: 'log', text: pl.name + ' keeps an exemption letter.' }); return; }
+    d.push(idx); // back to bottom
+    if (k === 'cash') {
+      if (a > 0) { addCash(s, p, a, 'Card', ev); if (c.huat) ev.push({ t: 'banner', text: 'Huat Ah!', sub: '+' + fmt(a), kind: 'huat' }); }
+      else charge(s, p, -a, -1, 'Card', ev);
+      return;
+    }
+    if (k === 'each') {
+      s.players.forEach((o, i) => {
+        if (i === p || o.out || s.phase === 'over') return;
+        const savedTurn = s.turn, savedPhase = s.phase;
+        // others pay; if they can't, they liquidate automatically (bots and humans alike)
+        if (o.cash < a) autoRaise(s, i, a, ev);
+        if (s.players[i].cash >= a) { addCash(s, i, -a, 'Gift', ev); addCash(s, p, a, 'Gift', ev); }
+        else bankrupt(s, i, p, ev);
+        s.turn = savedTurn; if (s.phase !== 'over') s.phase = savedPhase;
+      });
+      return;
+    }
+    if (k === 'goto') { moveTo(s, p, a, ev, { steps: (a - pl.pos + N) % N || N }); resolve(s, ev); return; }
+    if (k === 'back') { moveTo(s, p, (pl.pos - a + N) % N, ev, { back: true }); resolve(s, ev); return; }
+    if (k === 'tekong') { sendTekong(s, p, ev); return; }
+    if (k === 'nextmrt' || k === 'nextmrt1') {
+      let t = pl.pos; do { t = (t + 1) % N; } while (SQ[t].type !== 'mrt');
+      moveTo(s, p, t, ev, { steps: (t - pl.pos + N) % N });
+      resolve(s, ev, k === 'nextmrt' ? 2 : 1);
+      return;
+    }
+    if (k === 'repairs') {
+      let tot = 0;
+      SQ.forEach((q) => { if (s.own[q.i] === p && s.lvl[q.i]) tot += s.lvl[q.i] === 5 ? b : a * s.lvl[q.i]; });
+      if (tot) charge(s, p, tot, -1, 'Cooling measures', ev); else ev.push({ t: 'log', text: 'No storeys, no cooling tax. Steady!' });
+    }
+  }
+
+  // ---------- Actions ----------
+  function roll(s, forced) {
+    const ev = [];
+    if (s.phase !== 'roll') return ev;
+    const pl = cur(s);
+    const d = forced || [1 + Math.floor(rng(s) * 6), 1 + Math.floor(rng(s) * 6)];
+    s.dice = d;
+    const dbl = d[0] === d[1];
+    ev.push({ t: 'dice', d, p: s.turn });
+    if (pl.jail) {
+      pl.jailTurns++;
+      if (dbl) {
+        pl.jail = false; pl.jailTurns = 0;
+        ev.push({ t: 'banner', text: 'Book out!', sub: 'Doubles! ' + pl.name + ' leaves Tekong', kind: 'good' });
+      } else if (pl.jailTurns >= 3) {
+        ev.push({ t: 'log', text: pl.name + ' served 3 turns and pays ' + fmt(BAIL) + ' to book out.' });
+        pl.jail = false; pl.jailTurns = 0;
+        if (!charge(s, s.turn, BAIL, -1, 'Book out of Tekong', ev)) { if (s.phase === 'debt') s.pendingMove = d[0] + d[1]; return ev; }
+      } else {
+        ev.push({ t: 'log', text: pl.name + ' stays in Tekong. No doubles.' });
+        s.phase = 'end'; s.again = false;
+        return ev;
+      }
+      s.again = false; // no extra roll after leaving on doubles
+      doMove(s, d[0] + d[1], ev);
+      return ev;
+    }
+    if (dbl) {
+      pl.doubles++;
+      if (pl.doubles >= 3) { ev.push({ t: 'log', text: 'Three doubles in a row! Speeding.' }); sendTekong(s, s.turn, ev); return ev; }
+      s.again = true;
+    } else { s.again = false; pl.doubles = 0; }
+    doMove(s, d[0] + d[1], ev);
+    return ev;
+  }
+  function doMove(s, steps, ev) {
+    const pl = cur(s);
+    moveTo(s, s.turn, (pl.pos + steps) % N, ev, { steps });
+    resolve(s, ev);
+  }
+  function afterAction(s) { // after a buy decision / debt settled
+    if (s.phase === 'over') return;
+    if (s.pendingMove) { const m = s.pendingMove; s.pendingMove = 0; const ev = []; doMove(s, m, ev); return ev; }
+    s.phase = 'end';
+  }
+  function buy(s) {
+    const ev = [];
+    if (s.phase !== 'buy') return ev;
+    const p = s.turn, pl = cur(s), q = SQ[pl.pos];
+    if (pl.cash < q.price) return ev;
+    addCash(s, p, -q.price, 'Bought ' + q.name, ev);
+    s.own[q.i] = p;
+    ev.push({ t: 'bought', p, i: q.i });
+    if (q.type === 'prop' && groupOwned(s, q.group, p)) ev.push({ t: 'set', p, g: q.group });
+    if (q.type === 'mrt' && countType(s, p, 'mrt') === SQ.filter((x) => x.type === 'mrt').length) ev.push({ t: 'set', p, g: 'MRT' });
+    s.phase = 'end';
+    return ev;
+  }
+  function decline(s) {
+    if (s.phase === 'buy') s.phase = 'end';
+    return [];
+  }
+  function jailPay(s) {
+    const ev = [], pl = cur(s);
+    if (!pl.jail || s.phase !== 'roll' || pl.cash < BAIL) return ev;
+    addCash(s, s.turn, -BAIL, 'Book out of Tekong', ev);
+    pl.jail = false; pl.jailTurns = 0;
+    ev.push({ t: 'banner', text: 'Book out!', sub: pl.name + ' paid ' + fmt(BAIL), kind: 'good' });
+    return ev;
+  }
+  function jailCard(s) {
+    const ev = [], pl = cur(s);
+    if (!pl.jail || s.phase !== 'roll' || pl.free <= 0) return ev;
+    pl.free--;
+    // return a held card to its deck
+    const src = s.decks.angOut.length ? 'ang' : 'kopi';
+    const idx = s.decks[src + 'Out'].shift();
+    if (idx != null) s.decks[src].push(idx);
+    pl.jail = false; pl.jailTurns = 0;
+    ev.push({ t: 'banner', text: 'Exempted!', sub: pl.name + ' uses the letter', kind: 'good' });
+    return ev;
+  }
+  const firstAlive = (s) => s.players.findIndex((o) => !o.out);
+  function endTurn(s) {
+    const ev = [];
+    if (s.phase !== 'end') return ev;
+    if (s.again && !cur(s).out && !cur(s).jail) { s.phase = 'roll'; ev.push({ t: 'again', p: s.turn }); return ev; }
+    cur(s).doubles = 0;
+    s.again = false;
+    let n = s.turn;
+    do {
+      n = (n + 1) % s.players.length;
+      if (n === 0) s.round++;
+    } while (s.players[n].out);
+    s.turn = n;
+    s.turns++;
+    s.phase = 'roll';
+    if (s.maxRounds && s.round > s.maxRounds) { finish(s, ev); return ev; }
+    if (s.news && s.round >= s.news.until) { s.news = null; ev.push({ t: 'newsEnd' }); }
+    if (n === firstAlive(s) && s.round > 1 && s.round % 3 === 0 && s.lastNewsRound !== s.round) { s.lastNewsRound = s.round; drawNews(s, ev); }
+    ev.push({ t: 'turn', p: n });
+    return ev;
+  }
+  function build(s, i) {
+    const ev = [];
+    if (!canBuild(s, i)) return ev;
+    const q = SQ[i];
+    addCash(s, s.turn, -q.houseCost, 'Built on ' + q.name, ev);
+    s.lvl[i]++;
+    ev.push({ t: 'build', i, lvl: s.lvl[i] });
+    return ev;
+  }
+  function sell(s, i, p = s.turn) {
+    const ev = [];
+    if (!canSell(s, i, p)) return ev;
+    s.lvl[i]--;
+    addCash(s, p, SQ[i].houseCost / 2, 'Sold storey', ev);
+    ev.push({ t: 'build', i, lvl: s.lvl[i] });
+    return ev;
+  }
+  function mortgage(s, i, p = s.turn) {
+    const ev = [];
+    if (!canMortgage(s, i, p)) return ev;
+    s.mort[i] = true;
+    addCash(s, p, mortValue(i), 'Mortgaged ' + SQ[i].name, ev);
+    ev.push({ t: 'mort', i, on: true });
+    return ev;
+  }
+  function unmortgage(s, i, p = s.turn) {
+    const ev = [];
+    if (!canUnmortgage(s, i, p)) return ev;
+    addCash(s, p, -unmortCost(i), 'Redeemed ' + SQ[i].name, ev);
+    s.mort[i] = false;
+    ev.push({ t: 'mort', i, on: false });
+    return ev;
+  }
+  function payDebt(s) {
+    const ev = [];
+    if (s.phase !== 'debt' || !s.debt) return ev;
+    const { p, amt, to, reason } = s.debt;
+    if (s.players[p].cash < amt) return ev;
+    s.debt = null;
+    addCash(s, p, -amt, reason, ev);
+    if (to >= 0) addCash(s, to, amt, reason, ev);
+    s.phase = 'end';
+    const more = afterAction(s); if (more) ev.push(...more);
+    return ev;
+  }
+  function giveUp(s) {
+    const ev = [];
+    if (s.phase !== 'debt' || !s.debt) return ev;
+    bankrupt(s, s.debt.p, s.debt.to, ev);
+    return ev;
+  }
+  // sell/mortgage cheapest-first until player has `need` cash
+  function autoRaise(s, p, need, ev) {
+    const mine = () => SQ.filter((q) => s.own[q.i] === p);
+    let guard = 200;
+    while (s.players[p].cash < need && guard-- > 0) {
+      // 1. sell storeys from groups, highest level first
+      const sellable = mine().filter((q) => canSell(s, q.i, p)).sort((a, b) => a.houseCost - b.houseCost);
+      if (sellable.length) { ev.push(...sell(s, sellable[0].i, p)); continue; }
+      // 2. mortgage: utilities, mrt, then props not in full sets, cheapest
+      const m = mine().filter((q) => canMortgage(s, q.i, p)).sort((a, b) => score(a) - score(b));
+      if (m.length) { ev.push(...mortgage(s, m[0].i, p)); continue; }
+      break;
+    }
+    function score(q) { return (q.type === 'prop' && groupOwned(s, q.group, p) ? 10000 : 0) + q.price; }
+    return s.players[p].cash >= need;
+  }
+
+  // ---------- Trading ----------
+  // offer: {from, to, give:[sq], get:[sq], cashGive, cashGet}
+  function tradeValid(s, o) {
+    const A = s.players[o.from], B = s.players[o.to];
+    if (!A || !B || A.out || B.out || o.from === o.to) return false;
+    if (!o.give.length && !o.get.length && !o.cashGive && !o.cashGet) return false;
+    if (o.cashGive < 0 || o.cashGet < 0 || A.cash < o.cashGive || B.cash < o.cashGet) return false;
+    const okSq = (i, p) => s.own[i] === p && (SQ[i].type !== 'prop' || GROUP_SQ[SQ[i].group].every((j) => s.lvl[j] === 0));
+    return o.give.every((i) => okSq(i, o.from)) && o.get.every((i) => okSq(i, o.to));
+  }
+  function applyTrade(s, o) {
+    const ev = [];
+    if (!tradeValid(s, o)) return ev;
+    o.give.forEach((i) => (s.own[i] = o.to));
+    o.get.forEach((i) => (s.own[i] = o.from));
+    if (o.cashGive) { addCash(s, o.from, -o.cashGive, 'Trade', ev); addCash(s, o.to, o.cashGive, 'Trade', ev); }
+    if (o.cashGet) { addCash(s, o.to, -o.cashGet, 'Trade', ev); addCash(s, o.from, o.cashGet, 'Trade', ev); }
+    ev.push({ t: 'trade', o });
+    [o.from, o.to].forEach((p) => {
+      const g = new Set([...o.give, ...o.get].filter((i) => SQ[i].type === 'prop').map((i) => SQ[i].group));
+      g.forEach((gr) => { if (groupOwned(s, gr, p) && [...o.give, ...o.get].some((i) => SQ[i].group === gr && s.own[i] === p)) ev.push({ t: 'set', p, g: gr }); });
+      if ([...o.give, ...o.get].some((i) => SQ[i].type === 'mrt' && s.own[i] === p) && countType(s, p, 'mrt') === SQ.filter((x) => x.type === 'mrt').length) ev.push({ t: 'set', p, g: 'MRT' });
+    });
+    return ev;
+  }
+  // how much player p values square i (for bots)
+  function sqValue(s, p, i, gain) {
+    const q = SQ[i];
+    let v = s.mort[i] ? q.price * 0.55 : q.price;
+    if (q.type === 'prop') {
+      const g = GROUP_SQ[q.group];
+      const mine = g.filter((j) => s.own[j] === p && j !== i).length;
+      const others = g.filter((j) => s.own[j] >= 0 && s.own[j] !== p && j !== i);
+      if (gain && mine === g.length - 1) v *= 2.6; // would complete my set
+      else if (gain && mine > 0) v *= 1.3;
+      if (!gain && mine === g.length - 1) v *= 2.6; // losing it breaks my set
+      if (others.length) v *= 0.9;
+    }
+    if (q.type === 'mrt') v *= 1 + 0.25 * countType(s, p, 'mrt');
+    return v;
+  }
+  // does giving these squares complete a set for the receiver?
+  function completesFor(s, sqs, p) {
+    const groups = new Set(sqs.filter((i) => SQ[i].type === 'prop').map((i) => SQ[i].group));
+    return [...groups].some((g) => GROUP_SQ[g].every((j) => s.own[j] === p || sqs.includes(j)));
+  }
+  // Bot `o.to` judges an offer. Returns {ok, why}
+  function botJudge(s, o) {
+    if (!tradeValid(s, o)) return { ok: false, why: 'That trade is not possible right now.' };
+    const b = o.to;
+    let gain = o.cashGive - o.cashGet;
+    o.give.forEach((i) => (gain += sqValue(s, b, i, true)));
+    o.get.forEach((i) => (gain -= sqValue(s, b, i, false)));
+    // giving away a set-completing card to the human needs a premium
+    if (o.get.length && completesFor(s, o.get, o.from)) gain -= 1500;
+    const ok = gain >= 200;
+    let why;
+    if (ok) why = 'Ok lah, deal!';
+    else if (gain > -800) why = 'Aiyo, a bit more can?';
+    else why = 'Walao, you think I blur ah? No deal.';
+    return { ok, why, gain };
+  }
+  // Bot proposes nothing (kept simple); human proposes to bots.
+
+  // ---------- Bots ----------
+  function reserve(s, p) {
+    const base = s.botStyle === 'chill' ? 2500 : 1200;
+    // keep more cash when lots of developed opponent props exist
+    let danger = 0;
+    SQ.forEach((q) => { if (s.own[q.i] >= 0 && s.own[q.i] !== p && !s.mort[q.i]) danger = Math.max(danger, rentFor(s, q.i, 7)); });
+    return base + Math.min(danger * 0.5, 3000);
+  }
+  function botWantsBuy(s, p, i) {
+    const q = SQ[i], c = s.players[p].cash;
+    if (c < q.price) return false;
+    let keep = reserve(s, p) * 0.5;
+    if (q.type === 'prop') {
+      const g = GROUP_SQ[q.group];
+      const mine = g.filter((j) => s.own[j] === p).length;
+      const block = g.some((j) => s.own[j] >= 0 && s.own[j] !== p) && g.filter((j) => s.own[j] >= 0 && s.own[j] !== p).length === g.length - 1;
+      if (mine === g.length - 1 || block) keep = 0; // completes or blocks a set
+    }
+    return c - q.price >= keep;
+  }
+  // One step of bot play. Returns events; call repeatedly while current player is bot.
+  function botStep(s) {
+    const p = s.turn, pl = cur(s);
+    if (s.phase === 'over') return [];
+    if (s.phase === 'debt') {
+      const ev = [];
+      const d = s.debt;
+      autoRaise(s, d.p, d.amt, ev);
+      if (s.players[d.p].cash >= d.amt) ev.push(...payDebt(s)); else ev.push(...giveUp(s));
+      return ev;
+    }
+    if (s.phase === 'roll') {
+      if (pl.jail) {
+        if (pl.free > 0) return jailCard(s);
+        const early = SQ.filter((q) => BUYABLE(q) && s.own[q.i] < 0).length > 8;
+        if (early && pl.cash > BAIL + reserve(s, p)) return jailPay(s);
+      }
+      if (s.tradeTurn !== s.turns) {
+        s.tradeTurn = s.turns;
+        const t = botPropose(s, p);
+        if (t) return t;
+      }
+      // build before rolling
+      const b = botBuildOnce(s, p);
+      if (b.length) return b;
+      return roll(s);
+    }
+    if (s.phase === 'buy') {
+      const i = pl.pos;
+      return botWantsBuy(s, p, i) ? buy(s) : decline(s);
+    }
+    if (s.phase === 'end') {
+      const r = botRedeemOnce(s, p); if (r.length) return r;
+      const b = botBuildOnce(s, p); if (b.length) return b;
+      return endTurn(s);
+    }
+    return [];
+  }
+  // Bot looks for a deal that completes one of its sets. Bot targets accept or refuse at once;
+  // a human target gets s.proposal set and the UI asks them.
+  function botPropose(s, p) {
+    const pl = s.players[p];
+    const keep = reserve(s, p) * 0.6;
+    s.tradeNo = s.tradeNo || {};
+    for (const g of Object.keys(GROUP_SQ)) {
+      const sqs = GROUP_SQ[g];
+      if (sqs.some((j) => s.lvl[j] > 0)) continue;
+      const missing = sqs.filter((j) => s.own[j] !== p);
+      if (missing.length !== 1 || sqs.length < 2) continue;
+      const i = missing[0], q = s.own[i];
+      if (q < 0 || s.players[q].out) continue;
+      const key = p + ':' + i;
+      if (s.tradeNo[key] && s.round - s.tradeNo[key] < 6) continue;
+      // try a swap that also completes a set for q
+      let give = [];
+      for (const g2 of Object.keys(GROUP_SQ)) {
+        if (g2 === g) continue;
+        const s2 = GROUP_SQ[g2];
+        if (s2.some((j) => s.lvl[j] > 0)) continue;
+        const miss2 = s2.filter((j) => s.own[j] !== q);
+        if (miss2.length === 1 && s.own[miss2[0]] === p) { give = [miss2[0]]; break; }
+      }
+      const o = { from: p, to: q, give, get: [i], cashGive: 0, cashGet: 0, bot: true };
+      const human = s.players[q].kind !== 'bot';
+      if (human) {
+        const cash = Math.ceil(Math.min(sqValue(s, p, i, true) * 1.1, SQ[i].price * (give.length ? 0.4 : 1.7)) / 50) * 50;
+        if (pl.cash - cash < keep) { s.tradeNo[key] = s.round; continue; }
+        o.cashGive = cash;
+      }
+      // find cash that makes q happy
+      const j0 = human ? { ok: true } : botJudge(s, o);
+      if (!j0.ok) {
+        const need = Math.ceil((200 - j0.gain) / 50) * 50;
+        const cap = sqValue(s, p, i, true) * (s.players[q].kind === 'bot' ? 1.4 : 1.2);
+        if (need > cap || pl.cash - need < keep) { s.tradeNo[key] = s.round; continue; }
+        o.cashGive = need;
+      } else if (give.length && j0.gain > 1200) {
+        // sweetener the other way not needed; keep simple
+      }
+      if (!tradeValid(s, o)) { s.tradeNo[key] = s.round; continue; }
+      if (s.players[q].kind === 'bot') {
+        const r = botJudge(s, o);
+        s.tradeNo[key] = s.round;
+        if (r.ok) return applyTrade(s, o);
+        continue;
+      }
+      s.tradeNo[key] = s.round;
+      s.proposal = o;
+      s.phase = 'deal';
+      return [{ t: 'proposal', o }];
+    }
+    return null;
+  }
+  function answerProposal(s, yes) {
+    const ev = [];
+    if (s.phase !== 'deal' || !s.proposal) return ev;
+    const o = s.proposal;
+    s.proposal = null;
+    s.phase = 'roll';
+    if (yes) ev.push(...applyTrade(s, o));
+    else ev.push({ t: 'log', text: s.players[o.to].name + ' said no to ' + s.players[o.from].name + '.' });
+    return ev;
+  }
+  function botBuildOnce(s, p) {
+    const pl = s.players[p];
+    const keep = reserve(s, p);
+    const opts = SQ.filter((q) => canBuild(s, q.i, p) && pl.cash - q.houseCost >= keep).sort((a, b) => s.lvl[a.i] - s.lvl[b.i] || b.price - a.price);
+    return opts.length ? build(s, opts[0].i) : [];
+  }
+  function botRedeemOnce(s, p) {
+    const pl = s.players[p];
+    const keep = reserve(s, p) * 1.5;
+    const opts = SQ.filter((q) => canUnmortgage(s, q.i, p) && pl.cash - unmortCost(q.i) >= keep).sort((a, b) => b.price - a.price);
+    return opts.length ? unmortgage(s, opts[0].i, p) : [];
+  }
+
+  return {
+    SQ, N, GROUPS, GROUP_SQ, MRT_COLORS, ANG, KOPI, NEWS, TEKONG, HAWKER, GOTEKONG, PAYDAY, START_CASH, BAIL, LEVEL_NAMES, MRT_RENT,
+    newGame, answerProposal, roll, buy, decline, endTurn, build, sell, mortgage, unmortgage, jailPay, jailCard, payDebt, giveUp, autoRaise,
+    applyTrade, tradeValid, botJudge, botStep, rentFor, canBuild, canSell, canMortgage, canUnmortgage, mortValue, unmortCost,
+    netWorth, liquidValue, groupOwned, fmt, BUYABLE, alive, finish,
+  };
+})();
+if (typeof module !== 'undefined') module.exports = Huat;

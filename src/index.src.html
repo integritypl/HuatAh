@@ -277,6 +277,39 @@ details.more summary{cursor:pointer;font-weight:700;color:#7a0010;margin:4px 0}
 .lenb.on b::before{content:'\2713  '}
 .endless{font-size:13px;padding:4px 6px;margin-bottom:4px}.endless.on{font-weight:800;color:#7a0010}
 @media (max-height:440px){.lenb{padding:5px 8px}.lenb small{font-size:11px}}
+
+/* hawker ang bao pick */
+.angsheet{max-width:380px;text-align:center}
+.angsheet h2{margin:2px 0 4px}
+.angsheet .sub{margin:0 0 10px;opacity:.8}
+.angs{display:flex;gap:12px;justify-content:center;margin:8px 0 4px}
+.angb{position:relative;width:78px;padding:0;border:0;background:none;cursor:pointer;transition:transform .25s;animation:angwob 1.4s ease-in-out infinite}
+.angb:nth-child(2){animation-delay:.2s}.angb:nth-child(3){animation-delay:.4s}
+.angb svg{width:78px;height:109px;display:block;filter:drop-shadow(0 4px 6px rgba(0,0,0,.25))}
+.angb .amt{position:absolute;left:50%;top:62%;transform:translate(-50%,-50%);font:800 17px 'Baloo 2',sans-serif;color:#fff6d0;text-shadow:0 1px 2px #5a0006;white-space:nowrap}
+.angb.mine,.angb.other{animation:none}
+.angb.mine{transform:translateY(-8px) scale(1.12)}
+.angb.mine svg{filter:drop-shadow(0 0 10px #f6c343)}
+.angb.other{opacity:.5;transform:scale(.92)}
+.angb:disabled{cursor:default}
+.angmsg{min-height:22px;font-weight:700;margin:8px 0 0}
+@keyframes angwob{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg) translateY(-3px)}}
+@media (prefers-reduced-motion:reduce){.angb{animation:none}}
+
+/* awards + win tally */
+.awards{margin:10px 0 4px;text-align:left}
+.awh{font:800 15px 'Baloo 2',sans-serif;margin:0 0 4px;text-align:center}
+.aw{display:grid;grid-template-columns:auto 1fr;column-gap:8px;align-items:baseline;background:#fff;border-radius:10px;padding:5px 10px;margin:4px 0;opacity:0;animation:rvIn .45s cubic-bezier(.2,1.4,.4,1) forwards}
+.aw .awt{grid-row:span 2;background:#f6c343;color:#5a3a00;font:800 12px 'Baloo 2',sans-serif;border-radius:8px;padding:2px 7px;align-self:center}
+.aw small{opacity:.75}
+.tallywrap{opacity:0;animation:rvIn .45s ease forwards}
+.tally{margin:8px 0 2px;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center}
+.tally .awh{width:100%;margin:0}
+.tally .tl{background:#fff;border-radius:20px;padding:2px 10px;font-size:13px}
+.tally .tl.hi{background:#ffe08a;font-weight:700}
+.setally{margin-top:8px;text-align:center}
+.setally .tally{margin-top:0}
+.setally #rtally{margin-top:4px;font-size:12px;padding:3px 10px}
 </style>
 </head>
 <body>

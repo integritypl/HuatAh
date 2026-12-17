@@ -345,7 +345,7 @@ function renderSpot(k = S ? S.turn : 0) {
     if (o < 0) line = 'For sale &middot; <b>' + fmt(q.price) + '</b>';
     else if (S.mort[i]) line = 'Owned by <b>' + esc(S.players[o].name) + '</b> &middot; mortgaged, no rent';
     else line = 'Owned by <b style="color:' + S.players[o].color + '">' + esc(S.players[o].name) + '</b> &middot; rent <b>' + fmt(H.rentFor(S, i, S.dice[0] + S.dice[1] || 7)) + '</b>' + (S.lvl[i] ? ' &middot; ' + esc(H.LEVEL_NAMES[S.lvl[i]]) : '');
-  } else line = esc({ payday: 'Collect ' + fmt(H.PAYDAY) + ' when you pass', tekong: p.jail ? 'Stuck here till you book out' : 'Just visiting', hawker: 'Makan break, nothing happens', gotekong: 'Go straight to Tekong', tax: q.note || '', ang: 'Draw an Ang Bao card', kopi: 'Draw a Kopi Talk card' }[q.type] || '');
+  } else line = esc({ payday: 'Collect ' + fmt(H.PAYDAY) + ' when you pass', tekong: p.jail ? 'Stuck here till you book out' : 'Just visiting', hawker: 'Pick 1 of 3 ang baos for free money', gotekong: 'Go straight to Tekong', tax: q.note || '', ang: 'Draw an Ang Bao card', kopi: 'Draw a Kopi Talk card' }[q.type] || '');
   el.innerHTML = `<div class="sb" style="background:${col}"></div><div class="si">${Art.sqIcon(q, H)}</div><div class="st2"><div class="sn">${p.name === 'You' ? 'You\'re on' : esc(p.name) + ' is on'} <b>${esc(q.name)}</b>${sub ? ' <small>' + esc(sub) + '</small>' : ''}</div><div class="sl">${line}</div></div>`;
   el.onclick = () => { if (!$('#modal').classList.contains('show')) showSquare(i); };
 }
@@ -412,6 +412,9 @@ function renderActs() {
     b('Pass', () => act(H.decline), 'sm', false, 'pass');
     b('Details', () => showBuy(), 'sm', false, 'offer');
     if (!can) b('Property', () => manage(), 'sm', false, 'prop', IC_HOUSE);
+  } else if (S.phase === 'pick') {
+    msg('Makan break! Pick an ang bao.');
+    b('Pick ang bao', pickSheet, 'big go', false, 'pick');
   } else if (S.phase === 'debt') {
     b('Raise cash', debtSheet, 'big go', false, 'debt');
   }
@@ -485,6 +488,13 @@ async function play(ev) {
         await W(1500); break;
       }
       case 'news': Snd.news(); feed('News: ' + e.head); tip('news', 'News hits every 3 rounds. The black bar shows what it changed.'); await showNews(e); renderTicker(); renderCells(); renderSpot(); break;
+      case 'pickStart': feed('Makan break at the Hawker Centre', e.p); msg(S.players[e.p].name + ' picks an ang bao from the hawker uncle'); if (isHuman(e.p)) tip('pick', 'Hawker Centre: pick 1 of 3 ang baos. Every one has money inside, some more than others.'); break;
+      case 'angpick': {
+        feed('Hawker ang bao: +' + fmt(e.amt) + (e.best ? ' (the biggest one!)' : ''), e.p);
+        if (!isHuman(e.p)) { await botPickShow(e); botSay(e.p, e.best ? 'huat' : 'ang'); }
+        else if (e.best) banner('Jackpot ang bao!', '+' + fmt(e.amt), 'huat');
+        break;
+      }
       case 'newsEnd': renderTicker(); renderCells(); break;
       case 'card': Snd.card(); if (isHuman(e.p)) tip('card', 'Ang Bao cards are mostly good luck. Kopi Talk can go either way.'); feed((e.deck === 'ang' ? 'Ang Bao: ' : 'Kopi Talk: ') + e.text, e.p); await showCard(e); break;
       case 'rent': lastRent = e; if (isHuman(e.p)) tip('rent', 'Someone owns this place, so you pay them rent. Buy your own places to collect rent too.'); else if (isHuman(e.to)) tip('collect', 'Ka-ching! Others pay you whenever they land on your places.'); if (!isHuman(e.to)) botSay(e.to, 'gotRent'); else botSay(e.p, 'paidRent'); feed('Paid ' + fmt(e.amt) + ' rent to ' + S.players[e.to].name + ' at ' + H.SQ[e.i].name, e.p); msg(S.players[e.p].name + ' pays ' + fmt(e.amt) + ' rent to ' + S.players[e.to].name); pulse(e.i); floatAt(e.i, 'Rent ' + fmt(e.amt), '#c8102e'); { const c = $('#c' + e.i); if (c && c.classList.contains('boss')) { const r = c.getBoundingClientRect(); FX.burst(r.left + r.width / 2, r.top + r.height / 2, 26, 'coin'); Snd.coins(); } } break;
@@ -532,6 +542,7 @@ function next() {
   const k = S.turn;
   if (!isHuman(k)) { const fresh = S.phase === 'roll' && !S.again; botTimer = setTimeout(() => act(H.botStep), (fresh ? 1100 : 650) / prefs.speed); return; }
   if (S.phase === 'buy') showBuy();
+  else if (S.phase === 'pick') pickSheet();
   else if (S.phase === 'debt') debtSheet();
 }
 function save() { if (S && S.phase !== 'over') store.set(SAVE, S); }
@@ -546,6 +557,40 @@ function openModal(html, bind) {
 function closeModal() { modal.classList.remove('show'); modal.innerHTML = ''; if (modalDone) { const f = modalDone; modalDone = null; f(); } }
 modal.addEventListener('click', (e) => { if (e.target === modal && modal.dataset.soft === '1') closeModal(); });
 function soft(on) { modal.dataset.soft = on ? '1' : '0'; }
+
+// ---------------- Hawker ang bao pick ----------------
+const ANGBAO = '<svg viewBox="0 0 60 84" aria-hidden="true"><rect x="3" y="3" width="54" height="78" rx="7" fill="#d71920" stroke="#8f0d12" stroke-width="2"/><path d="M3 10q27 22 54 0V9a6 6 0 0 0-6-6H9a6 6 0 0 0-6 6z" fill="#b5121a"/><circle cx="30" cy="27" r="11" fill="#f6c343" stroke="#a86a00" stroke-width="2"/><text x="30" y="32.5" font-size="15" font-weight="800" text-anchor="middle" fill="#8f0d12">$</text><path d="M12 62h36M12 69h36" stroke="#f6c343" stroke-width="2" stroke-linecap="round" opacity=".7"/></svg>';
+let picking = false;
+function angRow(prizes, k) {
+  return `<div class="angs">${[0, 1, 2].map((j) => `<button class="angb${k == null ? '' : j === k ? ' mine' : ' other'}" data-ang="${j}"${k == null ? '' : ' disabled'} aria-label="Ang bao ${j + 1}">${ANGBAO}<b class="amt">${k == null ? '' : '+' + fmt(prizes[j])}</b></button>`).join('')}</div>`;
+}
+function pickSheet() {
+  if (!S || S.phase !== 'pick' || !S.pick || picking || modal.classList.contains('show')) return;
+  const pl = S.players[S.pick.p];
+  soft(false);
+  openModal(`<div class="sheet angsheet"><h2>Makan break!</h2><p class="sub">${humans() > 1 ? esc(pl.name) + ', the' : 'The'} hawker uncle hid money in 3 ang baos. Tap one.</p>${angRow(S.pick.prizes)}<p class="angmsg"></p></div>`, (m) => {
+    m.querySelectorAll('[data-ang]').forEach((b) => b.onclick = () => {
+      if (picking || !S.pick) return;
+      picking = true;
+      const k = +b.dataset.ang, pr = S.pick.prizes, best = Math.max(...pr), amt = pr[k];
+      Snd.card();
+      $('.angs', m).outerHTML = angRow(pr, k);
+      $('.angmsg', m).textContent = amt === best ? 'Wah, you picked the biggest one!' : 'Not bad! The biggest was ' + fmt(best) + '. Sian.';
+      setTimeout(() => { closeModal(); picking = false; act(H.pickAng, k); }, 1700 / prefs.speed);
+    });
+  });
+}
+async function botPickShow(e) {
+  soft(true);
+  openModal(`<div class="sheet angsheet"><h2>${esc(S.players[e.p].name)} picks an ang bao</h2>${angRow(e.prizes)}<p class="angmsg"></p></div>`);
+  await W(700);
+  if (!modal.classList.contains('show')) return;
+  const box = $('.angs', modal); if (box) box.outerHTML = angRow(e.prizes, e.k);
+  const t = $('.angmsg', modal); if (t) t.textContent = '+' + fmt(e.amt) + (e.best ? '. The biggest one!' : '');
+  Snd.card();
+  await W(1300);
+  if (modal.classList.contains('show') && $('.angsheet', modal)) closeModal();
+}
 
 function deedHTML(i) {
   const q = H.SQ[i], o = S.own[i];
@@ -580,7 +625,7 @@ function showSquare(i) {
   const info = {
     payday: `Pass or land here to collect ${fmt(H.PAYDAY)}. Bonus, AWS and CPF all in one.`,
     tekong: 'Just visiting the island. If you kena ICT, you stay here until you roll doubles, pay ' + fmt(H.BAIL) + ', or use an exemption letter.',
-    hawker: 'Makan break. Nothing happens, just enjoy your chicken rice.',
+    hawker: 'Makan break. Pick 1 of 3 ang baos, each with free money inside.',
     gotekong: 'Kena ICT! Go straight to Tekong. No Payday.',
     tax: q.note,
     ang: 'Draw an Ang Bao card. Mostly money, mostly good news.',
@@ -627,6 +672,7 @@ const TALK = {
   broke: ['I go Johor stay already, cheaper.', 'Time to become a private hire driver.', 'Ok lah, I go back to the BTO queue.', 'Bankrupt also must keep smiling.', 'Next game confirm win one.'],
   build: ['Build until tall tall!', 'Renovation done, rent go up.', 'Like that then shiok.'],
   huat: ['Huat ah!!!', 'Wah, today my lucky day.', 'Ong ah! Ong ah!'],
+  ang: ['Free money, I take!', 'Hawker uncle so generous.', 'Can buy chicken rice for one year.', 'Small small also money.'],
   boss: ['Estate Boss reporting for duty.', 'Whole estate mine. Pay rent or sleep at void deck.', 'Call me Landlord-sama.', 'This one generational wealth already.', 'Kneel before your landlord.'],
 };
 let lastTalk = 0;
@@ -809,14 +855,52 @@ function menu() {
     };
   });
 }
+// ---------------- Awards and win tally ----------------
+const WINS = 'huat.wins.v1';
+const AWARDS = [
+  ['rentGot', 'Biggest Landlord', (v) => 'collected ' + fmt(v) + ' in rent'],
+  ['rentPaid', 'Kena Most Rent', (v) => 'paid ' + fmt(v) + ' in rent'],
+  ['bought', 'Shopaholic', (v) => v + ' places bought'],
+  ['ang', 'Ang Bao King', (v) => fmt(v) + ' from hawker ang baos'],
+  ['tekong', 'Tekong Regular', (v) => v + (v > 1 ? ' trips' : ' trip') + ' to Tekong'],
+  ['doubles', 'Doubles Master', (v) => v + ' doubles rolled'],
+];
+function awardsHTML(delay) {
+  const st = S.stats || [], out = [];
+  for (const [key, title, desc] of AWARDS) {
+    let bk = -1, bv = 0;
+    st.forEach((x, k) => { if (x && x[key] > bv) { bv = x[key]; bk = k; } });
+    if (bk < 0) continue;
+    const p = S.players[bk];
+    out.push(`<div class="aw rv" style="animation-delay:${(delay + out.length * 0.25).toFixed(2)}s"><span class="awt">${title}</span><b style="color:${p.color}">${esc(p.name)}</b><small>${desc(bv)}</small></div>`);
+    if (out.length >= 4) break;
+  }
+  return out.length ? `<div class="awards"><div class="awh">Awards</div>${out.join('')}</div>` : '';
+}
+function recordWin() {
+  if (!S || S.winCounted || S.winner < 0) return;
+  S.winCounted = true;
+  const w = store.get(WINS) || {}, n = S.players[S.winner].name;
+  w[n] = (w[n] || 0) + 1;
+  store.set(WINS, w);
+}
+function tallyHTML(names, hiName) {
+  const w = store.get(WINS) || {};
+  let rows = names ? names.map((n) => [n, w[n] || 0]) : Object.entries(w);
+  rows = rows.sort((a, b) => b[1] - a[1]).slice(0, 5);
+  if (!rows.some((r) => r[1] > 0)) return '';
+  return `<div class="tally"><div class="awh">Win tally</div>${rows.map(([n, c]) => `<span class="tl${n === hiName ? ' hi' : ''}">${esc(n)} <b>${c}</b></span>`).join('')}</div>`;
+}
+
 function gameOver() {
+  recordWin();
   const rank = S.players.map((p, k) => ({ p, k, v: p.out ? -1 : H.netWorth(S, k) })).sort((a, b) => b.v - a.v);
   const w = S.players[S.winner];
   const CAP = ['Property king', 'Landlord in training', 'Still renting', 'Back to the BTO queue'];
   const capFor = (r, n) => r.p.out ? 'Bankrupt, GG' : n === 0 ? CAP[0] : n === rank.length - 1 ? CAP[3] : CAP[Math.min(n, 2)];
   const steps = rank.length, gap = 0.55, roll = gap * (steps - 1) + 0.9;
   soft(false);
-  openModal(`<div class="sheet over" style="max-width:440px;text-align:center"><div class="kingtok" style="width:70px;height:70px;margin:0 auto">${Art.token(w.token)}</div><h2 class="ovh"><span class="wait">And the richest one is...</span><span class="won">${esc(w.name)} is the property king!</span></h2><div class="list">${rank.map((r, n) => `<div class="li rv" style="border-left-color:${r.p.color};animation-delay:${(n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2)}s"><div class="t" style="text-align:left"><b>${n + 1}. ${esc(r.p.name)}</b><small>${capFor(r, n)}${r.p.out ? '' : ' · worth ' + fmt(r.v)}</small></div></div>`).join('')}</div><div class="row" style="justify-content:center"><button class="big" id="again">Play again</button><button class="alt" id="set">Change players</button></div></div>`, (m) => {
+  openModal(`<div class="sheet over" style="max-width:440px;text-align:center"><div class="kingtok" style="width:70px;height:70px;margin:0 auto">${Art.token(w.token)}</div><h2 class="ovh"><span class="wait">And the richest one is...</span><span class="won">${esc(w.name)} is the property king!</span></h2><div class="list">${rank.map((r, n) => `<div class="li rv" style="border-left-color:${r.p.color};animation-delay:${(n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2)}s"><div class="t" style="text-align:left"><b>${n + 1}. ${esc(r.p.name)}</b><small>${capFor(r, n)}${r.p.out ? '' : ' · worth ' + fmt(r.v)}</small></div></div>`).join('')}</div>${awardsHTML(roll + 0.6)}<div class="tallywrap rv" style="animation-delay:${(roll + 1.8).toFixed(2)}s">${tallyHTML(S.players.map((p) => p.name), w.name)}</div><div class="row" style="justify-content:center"><button class="big" id="again">Rematch</button><button class="alt" id="set">Change players</button></div></div>`, (m) => {
     $('#again', m).onclick = () => { closeModal(); startGame(lastCfg); };
     $('#set', m).onclick = () => { closeModal(); S = null; setup(); };
     Snd.drumroll(roll);
@@ -845,7 +929,7 @@ function setup() {
   const seats = (prefs.seats || DEF).map((x) => Object.assign({}, x));
   const saved = store.get(SAVE);
   function draw() {
-    el.innerHTML = `<div class="wrap"><div><h1>Huat Ah!</h1><div class="sub">The Singapore property game. BTO to GCB, one dice roll at a time.</div><div class="hero"></div>${saved ? '<button class="big" id="resume" style="width:100%;margin-top:8px">Continue last game</button>' : ''}</div>
+    el.innerHTML = `<div class="wrap"><div><h1>Huat Ah!</h1><div class="sub">The Singapore property game. BTO to GCB, one dice roll at a time.</div><div class="hero"></div>${saved ? '<button class="big" id="resume" style="width:100%;margin-top:8px">Continue last game</button>' : ''}${tallyHTML() ? `<div class="setally">${tallyHTML()}<button class="ghost sm" id="rtally">Reset tally</button></div>` : ''}</div>
     <div><div style="font:800 18px 'Baloo 2'">Players</div>${seats.map((s, k) => `<div class="seat" style="border-left:6px solid ${COLORS[k]}${s.kind === 'off' ? ';opacity:.55' : ''}"><div class="tk" data-k="${k}" title="Change token">${Art.token(s.token)}</div><input data-n="${k}" maxlength="12" value="${esc(s.name)}" aria-label="Name"><select data-s="${k}" aria-label="Who plays"><option value="human"${s.kind === 'human' ? ' selected' : ''}>Person</option><option value="bot"${s.kind === 'bot' ? ' selected' : ''}>Bot</option>${k > 1 ? `<option value="off"${s.kind === 'off' ? ' selected' : ''}>Off</option>` : ''}</select></div>`).join('')}
     <div style="font:800 18px 'Baloo 2';margin-top:6px">How long?</div>
     <div class="lens" role="radiogroup" aria-label="Game length">
@@ -863,6 +947,8 @@ function setup() {
     el.querySelectorAll('[data-len]').forEach((t) => t.onclick = () => { prefs.len = +t.dataset.len; Snd.click(); draw(); });
     $('#sty', el).onchange = (e) => { prefs.style = e.target.value; };
     $('#rules', el).onclick = () => showHowTo();
+    const rt = $('#rtally', el);
+    if (rt) rt.onclick = () => { if (rt.dataset.sure) { store.del(WINS); Snd.click(); draw(); } else { rt.dataset.sure = '1'; rt.textContent = 'Tap again to reset'; } };
     const r = $('#resume', el);
     if (r) r.onclick = () => { S = saved; el.style.display = 'none'; begin(); };
     $('#go', el).onclick = () => {

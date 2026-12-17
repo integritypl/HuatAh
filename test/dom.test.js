@@ -19,7 +19,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function drive(win, doc, maxSteps = 6000, choose = {}) {
   const hk = win.__huat;
-  let steps = 0, buys = 0, cards = 0, deals = 0, debts = 0, trades = 0, manages = 0;
+  let steps = 0, picks = 0, buys = 0, cards = 0, deals = 0, debts = 0, trades = 0, manages = 0;
   while (steps++ < maxSteps) {
     await sleep(2);
     if (hk.S && hk.S.phase === 'over') break;
@@ -28,6 +28,7 @@ async function drive(win, doc, maxSteps = 6000, choose = {}) {
       const id = (s) => m.querySelector(s);
       if (id('#yes') || id('#no')) { if (id('#yes') && !id('#yes').disabled && steps % 3) { id('#yes').click(); buys++; } else id('#no').click(); continue; }
       if (id('.cardbox #ok')) { id('#ok').click(); cards++; continue; }
+      if (id('[data-ang]')) { const bs = [...m.querySelectorAll('[data-ang]')].filter((b) => !b.disabled); if (bs.length) { bs[steps % bs.length].click(); picks++; } continue; }
       if (id('#y') && id('#n')) { (steps % 2 ? id('#y') : id('#n')).click(); deals++; continue; }
       if (id('#pay')) { debts++; if (!id('#pay').disabled) id('#pay').click(); else if (debts % 2) id('#auto').click(); else id('#gg').click(); continue; }
       if (id('#again')) break;
@@ -49,7 +50,7 @@ async function drive(win, doc, maxSteps = 6000, choose = {}) {
     const main = acts.find((b) => b.classList.contains('big') && !b.disabled) || acts.find((b) => !b.disabled);
     if (main) main.click();
   }
-  return { steps, buys, cards, deals, debts, trades, manages };
+  return { steps, picks, buys, cards, deals, debts, trades, manages };
 }
 
 for (const [w, h] of [[747, 253], [932, 430], [390, 844]]) {

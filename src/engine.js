@@ -52,6 +52,7 @@ var Huat = (() => {
   ];
   const N = SQ.length; // 36
   const TEKONG = 13, HAWKER = 18, GOTEKONG = 31;
+  const ANG_POOL = [100, 300, 500, 800, 1200, 2000]; // hawker ang bao prizes ($k)
   const PAYDAY = 2000, START_CASH = 15000, BAIL = 500;
   const RENT_MULT = [1, 2, 6, 18, 45, 65, 85]; // [base, full set, 1..4 storeys, tower]
   const MRT_RENT = [0, 250, 500, 1000, 2000];
@@ -180,11 +181,14 @@ var Huat = (() => {
     s.decks.kopi = shuffle(s, KOPI.length);
     s.decks.news = shuffle(s, NEWS.length);
     s.news = null;
+    s.stats = s.players.map(() => blankStat());
     s.decks.angOut = []; s.decks.kopiOut = []; // held exemption cards (not in deck)
     return s;
   }
 
   // ---------- Helpers ----------
+  function blankStat() { return { rentPaid: 0, rentGot: 0, bought: 0, doubles: 0, tekong: 0, ang: 0 }; }
+  function stat(s, p) { if (!s.stats) s.stats = s.players.map(() => blankStat()); if (!s.stats[p]) s.stats[p] = blankStat(); return s.stats[p]; }
   const cur = (s) => s.players[s.turn];
   const fmt = (k) => {
     const neg = k < 0; k = Math.abs(k);
@@ -342,6 +346,7 @@ var Huat = (() => {
   function sendTekong(s, p, ev) {
     const pl = s.players[p];
     pl.pos = TEKONG; pl.jail = true; pl.jailTurns = 0; pl.doubles = 0;
+    stat(s, p).tekong++;
     ev.push({ t: 'move', p, from: -1, to: TEKONG, direct: true });
     ev.push({ t: 'banner', text: 'Kena ICT!', sub: pl.name + ' reports to Tekong', kind: 'bad' });
     s.again = false;
@@ -358,6 +363,7 @@ var Huat = (() => {
       if (s.mort[q.i]) { ev.push({ t: 'log', text: q.name + ' is mortgaged. No rent.' }); return; }
       const rent = rentFor(s, q.i, s.dice[0] + s.dice[1], mult);
       ev.push({ t: 'rent', p, to: o, i: q.i, amt: rent });
+      stat(s, p).rentPaid += rent; stat(s, o).rentGot += rent;
       const ok = charge(s, p, rent, o, 'Rent for ' + q.name, ev);
       if (ok && rent >= 1500) ev.push({ t: 'banner', text: 'Kena!', sub: 'Paid ' + fmt(rent) + ' to ' + s.players[o].name, kind: 'bad', shake: true });
       return;
@@ -365,6 +371,26 @@ var Huat = (() => {
     if (q.type === 'tax') { charge(s, p, q.amount, -1, q.name, ev); return; }
     if (q.type === 'gotekong') { sendTekong(s, p, ev); return; }
     if (q.type === 'ang' || q.type === 'kopi') { drawCard(s, q.type, ev); return; }
+    if (q.type === 'hawker') {
+      const prizes = shuffle(s, ANG_POOL.length).slice(0, 3).map((k) => ANG_POOL[k]);
+      s.pick = { p, prizes };
+      s.phase = 'pick';
+      ev.push({ t: 'pickStart', p, prizes });
+    }
+  }
+  // Player taps one of the three ang baos laid out at the hawker centre.
+  function pickAng(s, k) {
+    const ev = [];
+    if (s.phase !== 'pick' || !s.pick) return ev;
+    const { p, prizes } = s.pick;
+    k = Math.max(0, Math.min(prizes.length - 1, k | 0));
+    const amt = prizes[k];
+    ev.push({ t: 'angpick', p, k, prizes, amt, best: amt === Math.max(...prizes) });
+    addCash(s, p, amt, 'Hawker ang bao', ev);
+    stat(s, p).ang += amt;
+    s.pick = null;
+    s.phase = 'end';
+    return ev;
   }
 
   function drawCard(s, deck, ev) {
@@ -443,7 +469,7 @@ var Huat = (() => {
       return ev;
     }
     if (dbl) {
-      pl.doubles++;
+      pl.doubles++; stat(s, s.turn).doubles++;
       if (pl.doubles >= 3) { ev.push({ t: 'log', text: 'Three doubles in a row! Speeding.' }); sendTekong(s, s.turn, ev); return ev; }
       s.again = true;
     } else { s.again = false; pl.doubles = 0; }
@@ -467,6 +493,7 @@ var Huat = (() => {
     if (pl.cash < q.price) return ev;
     addCash(s, p, -q.price, 'Bought ' + q.name, ev);
     s.own[q.i] = p;
+    stat(s, p).bought++;
     ev.push({ t: 'bought', p, i: q.i });
     if (q.type === 'prop' && groupOwned(s, q.group, p)) ev.push({ t: 'set', p, g: q.group });
     if (q.type === 'mrt' && countType(s, p, 'mrt') === SQ.filter((x) => x.type === 'mrt').length) ev.push({ t: 'set', p, g: 'MRT' });
@@ -697,6 +724,7 @@ var Huat = (() => {
       if (b.length) return b;
       return roll(s);
     }
+    if (s.phase === 'pick') return pickAng(s, Math.floor(rng(s) * 3));
     if (s.phase === 'buy') {
       const i = pl.pos;
       return botWantsBuy(s, p, i) ? buy(s) : decline(s);
@@ -787,7 +815,7 @@ var Huat = (() => {
   }
 
   return {
-    SQ, N, GROUPS, GROUP_SQ, MRT_COLORS, ANG, KOPI, NEWS, TEKONG, HAWKER, GOTEKONG, PAYDAY, START_CASH, BAIL, LEVEL_NAMES, MRT_RENT,
+    SQ, N, GROUPS, GROUP_SQ, MRT_COLORS, ANG, KOPI, NEWS, TEKONG, HAWKER, GOTEKONG, ANG_POOL, pickAng, PAYDAY, START_CASH, BAIL, LEVEL_NAMES, MRT_RENT,
     newGame, answerProposal, roll, buy, decline, endTurn, build, sell, mortgage, unmortgage, jailPay, jailCard, payDebt, giveUp, autoRaise,
     applyTrade, tradeValid, botJudge, botStep, rentFor, canBuild, canSell, canMortgage, canUnmortgage, mortValue, unmortCost,
     netWorth, liquidValue, groupOwned, fmt, BUYABLE, alive, finish,

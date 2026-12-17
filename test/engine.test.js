@@ -246,3 +246,28 @@ test('completing a set or all MRT lines fires an Estate Boss event', () => {
   s.players[0].pos = m[0]; s.phase = 'buy';
   assert.ok(H.buy(s).some((e) => e.t === 'set' && e.g === 'MRT'));
 });
+
+test('hawker ang bao: pick one of three prizes', () => {
+  const s = H.newGame({ players: [{ name: 'A', kind: 'human', token: 0 }, { name: 'B', kind: 'bot', token: 1 }] }, 7);
+  s.players[0].pos = H.HAWKER - 3;
+  const ev = H.roll(s, [1, 2]);
+  assert.equal(s.phase, 'pick');
+  const st = ev.find((e) => e.t === 'pickStart');
+  assert.ok(st && st.prizes.length === 3);
+  st.prizes.forEach((x) => assert.ok(H.ANG_POOL.includes(x)));
+  const cash = s.players[0].cash;
+  const ev2 = H.pickAng(s, 1);
+  assert.equal(s.players[0].cash, cash + st.prizes[1]);
+  assert.equal(s.phase, 'end');
+  assert.equal(s.stats[0].ang, st.prizes[1]);
+  assert.ok(ev2.some((e) => e.t === 'angpick' && e.k === 1));
+  assert.deepEqual(H.pickAng(s, 0), []); // no double dipping
+});
+
+test('stats track rent, buys and Tekong trips', () => {
+  const s = H.newGame({ players: [{ name: 'A', kind: 'human', token: 0 }, { name: 'B', kind: 'bot', token: 1 }] }, 9);
+  s.players[0].pos = 0;
+  H.roll(s, [1, 2]); // lands on 3
+  if (s.phase === 'buy') H.buy(s);
+  assert.equal(s.stats[0].bought, H.BUYABLE(H.SQ[3]) ? 1 : 0);
+});

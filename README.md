@@ -10,9 +10,22 @@ Build from source: `node build.js` bundles `src/` into `dist/index.html`. Tests:
 
 ### Steady rent
 
-Tick **Steady rent** on the setup screen for a 10- or 25-round game. Leave it off for the original rules. In-progress games keep the rules they started with.
+Tick **Steady rent** in Custom Game for a 10- or 25-round game. Leave it off for the original rules. In-progress games keep the rules they started with.
 
 Each round ends with a bank payment to every player for their unmortgaged homes. The payment is based on list price, rounded to the nearest $10k per home. A single property earns 1%, a complete set earns 2%, one to four storeys earn 3–6%, and a tower earns 8%. Buildings of three storeys or more charge about 35% less landing rent. News and final-round multipliers affect landing rent only.
+
+### What's new in 1.7
+
+- **New home screen:** four big buttons, Play Now, Play with Friends, Daily Challenge and Custom Game.
+- **Standard game is now 15 rounds** (Quick 10 and Long 25 are in Custom Game), so built-up places get landed on.
+- **Tenants:** every built place pays a little rent at Payday, so building always pays off.
+- **Shared COE bidding war** every 4 rounds: everyone bids in secret, the reveal comes all at once, and the winner gets 3 pick-1-of-2 rolls.
+- **MRT breakdown is a choice:** take a Grab for $300k and keep moving, or wait and get $100k compensation.
+- **Strike back:** Reverse Uno Lah bounces a sabotage to its sender, and every victim gets half the hit back as revenge money.
+- **Proper finale:** drumroll dice in the final round, a live race bar, a wealth count-up and a funny roast for every player, with a Share button.
+- **Faster turns:** your turn ends by itself after 4 seconds when there's nothing left to do (switch off in the menu).
+- **Fairer characters:** Boba Bubs now gets $150k extra at Payday and Lion Pup buys 5% cheaper.
+- Daily and online games now count their finishes separately in the stats.
 
 ### What's new in 1.6
 

@@ -510,8 +510,13 @@ test('1.3 sabotage: each card works, slipper blocks, max 2 held', () => {
   H.endTurn(s);
   assert.strictEqual(s.turn, 1);
   const p1 = s.players[1].pos;
-  const e3 = H.roll(s);
+  const e3a = H.roll(s);
+  assert.ok(e3a.some((e) => e.t === 'stallAsk'));
+  assert.strictEqual(s.phase, 'stall');
+  const cS = s.players[1].cash;
+  const e3 = H.stallChoice(s, false);
   assert.ok(e3.some((e) => e.t === 'stall'));
+  assert.strictEqual(s.players[1].cash, cS + H.WAIT_PAY);
   assert.strictEqual(s.players[1].pos, p1);
   assert.strictEqual(s.phase, 'end');
   assert.ok(!s.players[1].stall);
@@ -598,17 +603,17 @@ test('1.4 character powers each do what they say', () => {
   let ev = H.roll(s, [1, 2]);
   const r = ev.find((e) => e.t === 'rent');
   assert.strictEqual(r.amt, Math.round(Math.round(base * 1.1 / 10) * 10 * 0.85 / 10) * 10);
-  // Lion Pup (6) buys 10% cheaper
+  // Lion Pup (6) buys 5% cheaper
   s = mk([6, 1]); H.roll(s, [1, 2]); const q = H.SQ[s.players[0].pos]; const c0 = s.players[0].cash; H.buy(s);
-  assert.strictEqual(s.players[0].cash, c0 - Math.round(q.price * 0.9 / 10) * 10);
+  assert.strictEqual(s.players[0].cash, c0 - Math.round(q.price * 0.95 / 10) * 10);
   // Otter (2) starts with the slipper
   s = mk([2, 1]); assert.deepStrictEqual(s.players[0].sabs, ['slipper']); assert.deepStrictEqual(s.players[1].sabs, []);
   // Kaya Toast (9) bails for half
   s = mk([9, 1]); s.players[0].jail = true; s.players[0].pos = H.TEKONG; const k0 = s.players[0].cash; H.jailPay(s);
   assert.strictEqual(s.players[0].cash, k0 - H.BAIL / 2);
-  // Boba (10) +300 at Payday, Robo (8) always a sabotage card
+  // Boba (10) +150 at Payday, Robo (8) always a sabotage card
   s = mk([10, 8]); s.players[0].pos = H.N - 2; s.players[0].item = 'taxman'; const b0 = s.players[0].cash; H.roll(s, [1, 2]);
-  assert.ok(s.players[0].cash >= b0 + H.PAYDAY + 300 - 100);
+  assert.ok(s.players[0].cash >= b0 + H.PAYDAY + 150 - 100);
   s.players[1].pos = H.N - 2; s.players[1].item = 'taxman';
   if (s.phase === 'buy') H.decline(s); H.endTurn(s); H.roll(s, [1, 2]);
   assert.strictEqual(s.players[1].sabs.length, 1);
@@ -662,4 +667,65 @@ test('1.4 bot games with auctions, powers and chaos all finish soundly', () => {
   }
   assert.ok(games >= 147, 'finished ' + games);
   assert.ok(auctions > 50 && sold / auctions > 0.5, auctions + ' auctions, ' + sold + ' sold');
+});
+
+test('1.7 MRT Grab, Reverse Uno bounce, revenge, COE bidding war', () => {
+  const s = H.newGame({ players: [{ name: 'You', kind: 'human', token: 0 }, { name: 'B', kind: 'human', token: 1 }, { name: 'C', kind: 'bot', token: 2 }], maxRounds: 15 }, 7);
+  // Grab: pays and moves
+  s.players[0].stall = true;
+  const pos0 = s.players[0].pos, c0 = s.players[0].cash;
+  H.roll(s); assert.strictEqual(s.phase, 'stall');
+  const eg = H.stallChoice(s, true);
+  assert.ok(eg.some((e) => e.t === 'dice'));
+  assert.notStrictEqual(s.players[0].pos, pos0);
+  assert.ok(!s.players[0].stall);
+  assert.ok(s.players[0].cash <= c0 - H.GRAB + H.PAYDAY + 2000);
+  // Grab not allowed when broke
+  const t = H.newGame({ players: [{ name: 'You', kind: 'human', token: 0 }, { name: 'B', kind: 'bot', token: 1 }] }, 3);
+  t.players[0].stall = true; t.players[0].cash = 100; H.roll(t);
+  assert.deepStrictEqual(H.stallChoice(t, true), []); assert.strictEqual(t.phase, 'stall');
+  // Reverse Uno: bounces MRT back to sender
+  const r = H.newGame({ players: [{ name: 'You', kind: 'human', token: 0 }, { name: 'B', kind: 'human', token: 1 }] }, 5);
+  r.players[0].sabs = ['mrt']; r.players[1].sabs = ['reverse'];
+  const er = H.useSab(r, 0, 1);
+  assert.ok(er.some((e) => e.bounce));
+  assert.ok(r.players[0].stall); assert.ok(!r.players[1].stall);
+  assert.deepStrictEqual(r.players[1].sabs, []);
+  // revenge cards sometimes come to an unprotected victim
+  let got = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const g = H.newGame({ players: [{ name: 'You', kind: 'human', token: 0 }, { name: 'B', kind: 'human', token: 1 }] }, seed);
+    g.players[0].sabs = ['complain']; g.players[1].sabs = [];
+    H.useSab(g, 0, 1); if (g.players[1].sabs.length) got++;
+  }
+  assert.ok(got > 8 && got < 32, 'revenge rate ' + got);
+  // COE: starts on round 4, bids secret, highest pays and wins 3 picks
+  const q = H.newGame({ players: [{ name: 'You', kind: 'human', token: 0 }, { name: 'B', kind: 'human', token: 1 }, { name: 'C', kind: 'bot', token: 2 }], maxRounds: 15 }, 11);
+  q.round = 3; q.turn = 2; q.phase = 'end';
+  const es = H.endTurn(q);
+  assert.ok(es.some((e) => e.t === 'coeStart')); assert.strictEqual(q.phase, 'coe'); assert.strictEqual(q.round, 4);
+  assert.strictEqual(H.coeBidder(q), 0);
+  H.coeBid(q, 800); assert.strictEqual(H.coeBidder(q), 1);
+  H.coeBid(q, 99999); // capped at COE_MAX
+  const cB = q.players[1].cash;
+  const ev = H.botStep(q);
+  const rv = ev.find((e) => e.t === 'coeReveal');
+  assert.ok(rv); assert.strictEqual(rv.winner, 1); assert.strictEqual(rv.amt, H.COE_MAX);
+  assert.strictEqual(q.players[1].cash, cB - H.COE_MAX); assert.strictEqual(q.players[1].coe, H.COE_PRIZE);
+  assert.strictEqual(q.phase, 'roll'); assert.strictEqual(q.turn, 0);
+  // COE charges let you pick 1 of 2 even after the lap pick is used
+  q.turn = 1; q.players[1].pick2 = false;
+  const e2 = H.rollTwo(q); assert.ok(e2.some((e) => e.t === 'choice')); assert.strictEqual(q.players[1].coe, H.COE_PRIZE - 1);
+  // never in the final round
+  const f = H.newGame({ players: [{ name: 'You', kind: 'human', token: 0 }, { name: 'B', kind: 'bot', token: 1 }], maxRounds: 8 }, 2);
+  f.round = 7; f.turn = 1; f.phase = 'end';
+  assert.ok(!H.endTurn(f).some((e) => e.t === 'coeStart'));
+});
+test('1.7 bots finish 15-round games with COE and new sabotage', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const s = H.newGame({ players: [0, 1, 2, 3].map((k) => ({ name: 'B' + k, kind: 'bot', token: k * 3 })), maxRounds: 15, ballot: true, auctions: true, powers: true, chaos: seed % 3 === 0 }, seed);
+    let n = 0;
+    while (s.phase !== 'over' && n++ < 40000) H.botStep(s);
+    assert.strictEqual(s.phase, 'over', 'seed ' + seed + ' stuck in ' + s.phase);
+  }
 });

@@ -3,7 +3,7 @@ const fs=require('fs');const {Window}=require('happy-dom');
 (async()=>{const win=new Window({width:390,height:844,url:'https://example.test/',settings:{disableJavaScriptFileLoading:true,disableCSSFileLoading:true}});
 const errs=[];win.addEventListener('error',e=>errs.push(String(e.error||e.message||e)));win.console.error=(...a)=>errs.push(a.join(' '));
 win.localStorage.setItem('huat.prefs.v1',JSON.stringify({sound:false,speed:4,tut:1,len:10,ballot:false,auctions:false,powers:false}));
-win.document.write(fs.readFileSync(__dirname+'/../dist/index.html','utf8'));await win.happyDOM.waitUntilComplete();
+win.document.write(fs.readFileSync(__dirname+'/../dist/index.html','utf8'));await win.happyDOM.waitUntilComplete();{const cu=win.document.querySelector('#setup #custom');if(cu)cu.click();}
 const d=win.document,sleep=ms=>new Promise(r=>setTimeout(r,ms)),K=win.__huat;
 d.querySelector('#setup #go').click();await sleep(80);
 const S=K.S;const btns=()=>[...d.querySelectorAll('#acts button')].map(b=>b.textContent.trim());

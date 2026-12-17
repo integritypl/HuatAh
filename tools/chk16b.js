@@ -5,9 +5,9 @@ const head=src.split('(async()=>{')[0];
 eval(head+`
 (async()=>{
  const A=await boot('host'),B=await boot('guest');
- $(A.d,'#online').click();await sleep(20);type(A.win,$(A.d,'#onm'),'Zack');$(A.d,'#hostB').click();await sleep(50);
+ $(A.d,'#friends').click();await sleep(10);$(A.d,'#fOn').click();await sleep(20);type(A.win,$(A.d,'#onm'),'Zack');$(A.d,'#hostB').click();await sleep(50);
  const code=$(A.d,'.roomcode').textContent;
- $(B.d,'#online').click();await sleep(20);type(B.win,$(B.d,'#onm'),'Bun');$(B.d,'#code').value=code;$(B.d,'#joinB').click();await sleep(80);
+ $(B.d,'#friends').click();await sleep(10);$(B.d,'#fOn').click();await sleep(20);type(B.win,$(B.d,'#onm'),'Bun');$(B.d,'#code').value=code;$(B.d,'#joinB').click();await sleep(80);
  $(A.d,'#startB').click();await sleep(100);
  // clear ballot sheets
  for(const p of [A,B]){const ok=$(p.d,'#modal.show #ok');if(ok)ok.click();}

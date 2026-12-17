@@ -13,13 +13,15 @@ async function boot(w, h, prefs, saved) {
   const html = fs.readFileSync(__dirname + '/../dist/index.html', 'utf8');
   win.document.write(html);
   await win.happyDOM.waitUntilComplete();
+  // 1.7: the home screen has 4 buttons; these tests use the Custom game form.
+  if (!saved) { const cu = win.document.querySelector('#setup #custom'); if (cu) cu.click(); }
   return { win, doc: win.document, errors };
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function drive(win, doc, maxSteps = 6000, choose = {}) {
   const hk = win.__huat;
-  let steps = 0, picks = 0, buys = 0, cards = 0, deals = 0, debts = 0, trades = 0, manages = 0;
+  let steps = 0, picks = 0, buys = 0, cards = 0, deals = 0, debts = 0, trades = 0, manages = 0, coe = 0, stalls = 0;
   while (steps++ < maxSteps) {
     await sleep(2);
     if (hk.S && hk.S.phase === 'over') break;
@@ -30,6 +32,9 @@ async function drive(win, doc, maxSteps = 6000, choose = {}) {
       if (id('#yes') || id('#no')) { if (id('#yes') && !id('#yes').disabled && steps % 3) { id('#yes').click(); buys++; } else id('#no').click(); continue; }
       if (id('.cardbox #ok')) { id('#ok').click(); cards++; continue; }
       if (id('#ok')) { id('#ok').click(); continue; }
+      if (id('#pr')) { id('#pr').click(); continue; }
+      if (id('#cb')) { const r = id('#cr'); if (r && !r.disabled) { r.value = String(Math.min(+r.max, (steps % 4) * 300)); r.dispatchEvent(new win.Event('input')); } id('#cb').click(); coe++; continue; }
+      if (id('#sg')) { (steps % 2 && !id('#sg').disabled ? id('#sg') : id('#sw')).click(); stalls++; continue; }
       if (id('[data-ang]')) { const bs = [...m.querySelectorAll('[data-ang]')].filter((b) => !b.disabled); if (bs.length) { bs[steps % bs.length].click(); picks++; } continue; }
       if (id('#y') && id('#n')) { (steps % 2 ? id('#y') : id('#n')).click(); deals++; continue; }
       if (id('#pay')) { debts++; if (!id('#pay').disabled) id('#pay').click(); else if (debts % 2) id('#auto').click(); else id('#gg').click(); continue; }
@@ -52,7 +57,7 @@ async function drive(win, doc, maxSteps = 6000, choose = {}) {
     const main = acts.find((b) => b.classList.contains('big') && !b.disabled) || acts.find((b) => !b.disabled);
     if (main) main.click();
   }
-  return { steps, picks, buys, cards, deals, debts, trades, manages };
+  return { steps, picks, buys, cards, deals, debts, trades, manages, coe, stalls };
 }
 
 for (const [w, h] of [[747, 253], [932, 430], [390, 844]]) {

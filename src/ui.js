@@ -17,7 +17,7 @@ let S = null;               // engine state
 let disp = { cash: [], pos: [] };
 let busy = false, botTimer = 0;
 let NET = null;             // online room: { host, me, code, ... }
-let prefs = Object.assign({ sound: true, speed: 1, seats: null, len: 25, style: 'kiasu', tips: true, tut: 0, auctions: true, powers: true, chaos: false, watch: true }, store.get(PREFS) || {});
+let prefs = Object.assign({ sound: true, speed: 1, seats: null, len: 15, style: 'kiasu', tips: true, tut: 0, auctions: true, powers: true, chaos: false, watch: true, autoEnd: true }, store.get(PREFS) || {});
 if (prefs.ballot == null) prefs.ballot = true;
 let L = { cs: 42, cw: 42, ch: 42, land: true };
 // Routine bot moves run faster so you spend your time deciding, not waiting.
@@ -232,7 +232,7 @@ function buildBoard() {
   const wideFeed = L.land && !tight && mw >= 620 && mh >= 300;
   h += `<div id="mid" class="${L.land ? '' : 'port'}${tight ? ' tight' : ''}${wideFeed ? ' wide' : ''}" style="left:${cw + GAP / 2}px;top:${ch + GAP / 2}px;width:${mw}px;height:${mh}px">${Art.skyline()}<div id="title">Huat Ah!</div>
     <div id="hudTop"><div id="players"></div><div id="tools"><span id="round"></span><button id="bSpeed" aria-label="Game speed">${prefs.speed}x</button><button id="bMenu" aria-label="Menu">${Art.svg(MENU_IC, '0 0 24 24')}</button></div></div>
-    <div id="ticker"></div><div id="spot"></div>
+    <div id="ticker"></div><div id="race"></div><div id="spot"></div>
     <div id="hudMain"><div id="dice"></div><div id="center"><div id="msg"><span class="who"></span><span class="tx"></span></div><div id="acts"></div></div></div>
     <div id="feed"></div></div>`;
   h += S ? S.players.map((p, k) => `<div class="tok" id="t${k}" style="--pc:${p.color}">${Art.token(p.token)}</div>`).join('') : '';
@@ -382,6 +382,7 @@ function renderPlayers() {
   el.innerHTML = S.players.map((p, k) => `<div class="pl${k === S.turn && S.phase !== 'over' ? ' on' : ''}${k === spotK ? ' pick' : ''}${p.out ? ' out' : ''}" id="pl${k}" style="--pc:${p.color}"><div class="tk">${Art.token(p.token)}${p.out ? '' : `<span class="rk r${rk[k]}">${ORD[rk[k]]}</span>`}</div><div><div class="nm">${esc(p.name)}${p.jail ? '<span class="tag jail">Tekong</span>' : ''}</div><div class="cash${!p.out && disp.cash[k] < 500 ? ' low' : ''}">${p.out ? 'Bankrupt' : 'Cash ' + fmt(disp.cash[k] ?? p.cash)}${p.out ? '' : `<span class="cnt">${Art.svg(IC_HOUSE, '0 0 24 24')}${S.own.filter((o) => o === k).length}</span>`}${p.item && !p.out ? `<span class="tag itm i-${p.item}">${ITEM_SHORT[p.item]}</span>` : ''}${!p.out && p.sabs && p.sabs.length ? `<span class="tag sabt" title="Sabotage cards">${p.sabs.length}✋</span>` : ''}${!p.out && p.rentOff >= S.round ? '<span class="tag off">No rent</span>' : ''}${!p.out && p.stall ? '<span class="tag off">MRT down</span>' : ''}</div></div></div>`).join('');
   const who = $('#msg .who');
   if (who && S.players[S.turn]) who.innerHTML = Art.token(S.players[S.turn].token);
+  renderRace();
 }
 let spotK = -1, spotT = 0;
 function spotlight(k) {
@@ -405,13 +406,41 @@ function setDice(d, anim) {
   if (anim) { el.classList.remove('roll'); void el.offsetWidth; el.classList.add('roll'); }
 }
 function msg(t) { const m = $('#msg .tx'); if (m) m.textContent = t; }
-function renderAll() { renderCells(); renderPlayers(); setDice(S.dice, false); renderActs(); renderSpot(); renderFeed(); renderTicker(); }
+function renderRace() {
+  const el = $('#race'); if (!el || !S) return;
+  const alive = S.players.filter((p) => !p.out).map((p) => ({ p, v: Math.max(0, H.netWorth(S, p.id)) })).sort((a, b) => b.v - a.v);
+  if (alive.length < 2 || S.phase === 'over') { el.innerHTML = ''; return; }
+  const tot = alive.reduce((x, y) => x + y.v, 0) || 1, gap = alive[0].v - alive[1].v;
+  const left = S.maxRounds ? S.maxRounds - S.round : 0, final = H.finalRound(S);
+  const lead = alive[0].p.name === 'You' ? 'You lead' : alive[0].p.name + ' leads';
+  el.className = final ? 'final' : '';
+  el.innerHTML = `<div class="rbar">${alive.map((x) => `<span style="flex:${x.v / tot};background:${x.p.color}" title="${esc(x.p.name)} ${fmt(x.v)}"></span>`).join('')}</div><span class="rtx">${gap < 50 ? 'Neck and neck!' : esc(lead) + ' by ' + fmt(gap)}${final ? ' \u00b7 final round' : left > 0 ? ' \u00b7 ' + left + (left === 1 ? ' round' : ' rounds') + ' left' : ''}</span>`;
+}
+function renderAll() { renderRace(); renderCells(); renderPlayers(); setDice(S.dice, false); renderActs(); renderSpot(); renderFeed(); renderTicker(); }
 // isHuman means 'played on this phone'. Online, other people's seats count as remote.
 const isHuman = (k) => !!(S && k != null && S.players[k] && S.players[k].kind !== 'bot' && (!NET || NET.me === k));
 const isBot = (k) => !!(S && k != null && S.players[k] && S.players[k].kind === 'bot');
 const humans = () => S.players.filter((p) => p.kind !== 'bot' && !p.out).length;
 
+// Ends a quiet turn by itself after a short countdown. Any tap stops it.
+let autoEndT = 0;
+function stopAutoEnd() { if (autoEndT) { clearInterval(autoEndT); autoEndT = 0; const x = $('#acts [data-k="end"] span'); if (x) x.textContent = 'End turn'; } }
+addEventListener('pointerdown', (e) => { if (autoEndT && !(e.target.closest && e.target.closest('[data-k="end"]'))) stopAutoEnd(); }, true);
+function autoEnd(btn) {
+  stopAutoEnd();
+  let n = 4;
+  const sp = btn.querySelector('span');
+  const tickF = () => {
+    if (!S || S.phase !== 'end' || busy || modal.classList.contains('show') || !document.body.contains(btn)) { stopAutoEnd(); return; }
+    n -= 1;
+    if (n <= 0) { stopAutoEnd(); act(H.endTurn); return; }
+    if (sp) sp.textContent = 'End turn (' + n + ')';
+  };
+  if (sp) sp.textContent = 'End turn (' + n + ')';
+  autoEndT = setInterval(tickF, 1000);
+}
 function renderActs() {
+  stopAutoEnd();
   const a = $('#acts'); if (!a) return;
   a.innerHTML = '';
   if (!S || busy || S.phase === 'over') return;
@@ -423,11 +452,24 @@ function renderActs() {
     const b0 = document.createElement('button'); b0.className = 'big go'; b0.dataset.k = 'auction'; b0.textContent = 'Open auction'; b0.onclick = () => { Snd.click(); auctionSheet(); }; a.appendChild(b0);
     return;
   }
+  if (S.phase === 'coe') {
+    const k = H.coeBidder(S);
+    if (!isHuman(k)) { msg('COE bidding war: ' + (isBot(k) ? S.players[k].name + ' is bidding in secret...' : 'waiting for ' + S.players[k].name + ' to bid')); return; }
+    msg((humans() > 1 ? S.players[k].name + ': your' : 'Your') + ' secret COE bid');
+    const c0 = document.createElement('button'); c0.className = 'big go'; c0.dataset.k = 'coe'; c0.textContent = 'Place secret bid'; c0.onclick = () => { Snd.click(); coeSheet(); }; a.appendChild(c0);
+    return;
+  }
   if (S.phase === 'deal' && S.proposal && !isHuman(S.proposal.to)) { msg('Waiting for ' + S.players[S.proposal.to].name + ' to answer the deal...'); return; }
   if (!isHuman(S.turn)) { msg(isBot(S.turn) ? p.name + ' is thinking...' : 'Waiting for ' + p.name + '...'); return; }
-  const b = (label, fn, cls = '', dis = false, key = '', icon = '') => { const x = document.createElement('button'); x.innerHTML = (icon ? Art.svg(icon, '0 0 24 24') : '') + '<span>' + esc(label) + '</span>'; x.className = cls; x.disabled = dis; if (key) x.dataset.k = key; x.onclick = () => { Snd.click(); fn(); }; a.appendChild(x); };
+  const b = (label, fn, cls = '', dis = false, key = '', icon = '') => { const x = document.createElement('button'); x.innerHTML = (icon ? Art.svg(icon, '0 0 24 24') : '') + '<span>' + esc(label) + '</span>'; x.className = cls; x.disabled = dis; if (key) x.dataset.k = key; x.onclick = () => { Snd.click(); fn(); }; a.appendChild(x); return x; };
   const extras = () => { b('Property', manage, 'sm', false, 'prop', IC_HOUSE); b('Trade', trade, 'sm', false, 'trade', IC_SWAP); };
   const sabBtn = (pl) => { const n = (pl.sabs || []).filter((x) => !H.SABS[x].passive).length; if (n) b('Sabotage (' + n + ')', sabSheet, 'sm sab', false, 'sab'); };
+  if (S.phase === 'stall') {
+    msg('MRT breakdown! Take a Grab or wait for the train?');
+    b('Grab ' + fmt(H.GRAB), () => act(H.stallChoice, true), 'big go', p.cash < H.GRAB, 'grab');
+    b('Wait +' + fmt(H.WAIT_PAY), () => act(H.stallChoice, false), 'big', false, 'wait');
+    return;
+  }
   if (S.phase === 'roll') {
     if (p.jail) {
       msg((humans() > 1 ? p.name + ', you are' : 'You are') + ' in Tekong. Roll doubles to book out.');
@@ -438,7 +480,7 @@ function renderActs() {
       msg(S.again ? 'Doubles! Roll again.' : (humans() > 1 ? p.name + ', tap Roll' : 'Your turn, tap Roll'));
       b(S.again ? 'Roll again' : 'Roll', () => act(H.roll), 'big go', false, 'roll', IC_DIE);
       if (p.item && p.item !== 'shield') b('Use ' + H.ITEMS[p.item].name, () => act(H.useItem), 'sm item', false, 'item');
-      if (p.pick2 && !p.stall && !S.again) b('Pick 1 of 2 rolls', () => { act(H.rollTwo); }, 'sm two', false, 'two', IC_DIE);
+      if ((p.pick2 || p.coe > 0) && !p.stall && !S.again) b(p.pick2 ? 'Pick 1 of 2 rolls' : 'COE pick 1 of 2 (' + p.coe + ')', () => { act(H.rollTwo); }, 'sm two', false, 'two', IC_DIE);
     }
     sabBtn(p);
     extras();
@@ -448,7 +490,11 @@ function renderActs() {
       b('Roll again', () => act(CMD_X.rollAgain), 'big go', false, 'roll', IC_DIE);
       if (!p.jail && p.item && p.item !== 'shield') b('Use ' + H.ITEMS[p.item].name, () => act(CMD_X.itemAgain), 'sm item', false, 'item');
     }
-    else { b('End turn', () => act(H.endTurn), 'big', false, 'end'); msg('All done? Tap End turn.'); }
+    else {
+      const eb = b('End turn', () => act(H.endTurn), 'big', false, 'end');
+      msg('All done? Tap End turn.');
+      if (prefs.autoEnd !== false && !p.sabs?.some((x) => !H.SABS[x].passive)) autoEnd(eb);
+    }
     sabBtn(p);
     extras();
   } else if (S.phase === 'buy') {
@@ -531,7 +577,7 @@ async function play(ev) {
   for (const e of ev) {
     fastNow = routine(e);
     switch (e.t) {
-      case 'dice': Snd.dice(); setDice(e.d, true); msg(S.players[e.p].name + ' rolled ' + (e.d[0] + e.d[1]) + (e.d[0] === e.d[1] ? ', doubles!' : '')); feed('Rolled ' + (e.d[0] + e.d[1]) + (e.d[0] === e.d[1] ? ' (doubles)' : ''), e.p); await W(isHuman(e.p) ? 650 : 850); break;
+      case 'dice': if (H.finalRound(S) && !fastNow) { msg(S.players[e.p].name + ' rolls in the final round...'); Snd.drumroll(0.8); await W(850); } Snd.dice(); setDice(e.d, true); msg(S.players[e.p].name + ' rolled ' + (e.d[0] + e.d[1]) + (e.d[0] === e.d[1] ? ', doubles!' : '')); feed('Rolled ' + (e.d[0] + e.d[1]) + (e.d[0] === e.d[1] ? ' (doubles)' : ''), e.p); await W(isHuman(e.p) ? 650 : 850); break;
       case 'move': {
         if (!e.direct && e.from >= 0 && prefs.watch === false && !isHuman(e.p)) { disp.pos[e.p] = e.to; placeAll(); placeTok(e.p, true); hl(e.to); renderSpot(e.p); Snd.step(); await W(450); break; }
         if (e.direct || e.from < 0) { disp.pos[e.p] = e.to; placeAll(); placeTok(e.p, true); renderSpot(e.p); Snd.step(); await W(350); break; }
@@ -659,7 +705,15 @@ async function play(ev) {
       }
       case 'choice': feed('Rolled two options to pick from', e.p); msg(H.say(S.players[e.p].name, 'roll') + ' twice and picks one'); if (!isHuman(e.p)) await botChoiceShow(e); break;
       case 'chosen': if (!isHuman(e.p)) { feed('Picked a ' + (e.d[0] + e.d[1]), e.p); face(e.p, '🧐'); } break;
-      case 'stall': feed('MRT breakdown: no move this turn', e.p); Snd.bad(); banner('MRT breakdown!', e.text, isHuman(e.p) ? 'bad' : 'good'); face(e.p, '😤'); await W(1500); renderPlayers(); break;
+      case 'stallAsk': feed('MRT breakdown: Grab or wait?', e.p); msg('MRT breakdown! ' + H.say(S.players[e.p].name, 'pick') + ': Grab or wait'); face(e.p, '😩'); Snd.bad(); break;
+      case 'stall':
+        if (e.grab) { feed('Took a Grab for ' + fmt(H.GRAB), e.p); Snd.pay(); banner('Grab!', e.text, 'good'); face(e.p, '🚕'); }
+        else { feed('Waited for the train', e.p); Snd.bad(); banner('Waiting for the train', e.text, isHuman(e.p) ? 'bad' : 'good'); face(e.p, '😤'); }
+        await W(1500); renderPlayers(); break;
+      case 'tenants': feed('Tenants paid ' + fmt(e.amt), e.p); floatText(e.p, 'Tenants +' + fmt(e.amt), '#1f7a45'); Snd.coin(); if (isHuman(e.p)) tip('tenants', 'Places with storeys pay you a little rent from tenants every Payday, even if nobody lands there.'); await W(500); break;
+      case 'coeStart': Snd.news(); feed('COE bidding war! Everyone bids in secret.'); banner('COE bidding war!', 'Everyone bids in secret. Top bid wins ' + e.prize + ' Pick 1 of 2 rolls.', 'huat'); shake(); await W(1700); break;
+      case 'coeBid': floatText(e.p, 'Bid sealed', '#7a3cc2'); feed('Sealed a COE bid', e.p); Snd.stamp(); await W(isHuman(e.p) ? 200 : 450); break;
+      case 'coeReveal': await coeReveal(e); renderPlayers(); break;
       case 'sabGet': {
         feed('Got a sabotage card: ' + e.name, e.p);
         if (isHuman(e.p)) { await W(300); banner('Sabotage card!', e.name + ': ' + e.text, 'good'); tip('sab', 'Sabotage cards: tap Sabotage on your turn to play one. Mother\'s Slipper blocks one played on you.'); await W(1400); }
@@ -669,7 +723,8 @@ async function play(ev) {
       case 'sab': {
         const who = S.players[e.p].name;
         feed(e.text, e.p); Snd.news();
-        if (e.blocked) { banner('Slipper block!', e.text, isHuman(e.to) ? 'good' : 'bad'); face(e.to, '😎'); face(e.p, '😱'); }
+        if (e.bounce) { banner('Reverse Uno lah!', e.text, isHuman(e.p) ? 'huat' : isHuman(e.to) ? 'bad' : 'good'); FX.burst(innerWidth / 2, innerHeight / 2, 18, 'coin'); face(e.p, '😎'); face(e.to, '😱'); if (!isHuman(e.p)) botSay(e.p, 'huat', true); }
+        else if (e.blocked) { banner('Slipper block!', e.text, isHuman(e.to) ? 'good' : 'bad'); face(e.to, '😎'); face(e.p, '😱'); }
         else if (e.to != null && e.to >= 0) { banner(e.name + '!', e.text, isHuman(e.to) && !isHuman(e.p) ? 'bad' : 'huat'); shake(); face(e.p, '😈'); face(e.to, '😡'); if (!isHuman(e.p)) botSay(e.p, 'huat', true); }
         else { banner(e.name + '!', e.text, 'good'); face(e.p, '🥹'); }
         await W(1900); renderPlayers(); break;
@@ -714,6 +769,12 @@ function next() {
     if (isHuman(b)) auctionSheet();
     return;
   }
+  if (S.phase === 'coe') {
+    const b = H.coeBidder(S);
+    if (isBot(b)) { if (runsBots) botTimer = setTimeout(() => act(H.botStep), 700 / (prefs.speed * BOT_X)); return; }
+    if (isHuman(b)) coeSheet();
+    return;
+  }
   const k = S.turn;
   if (isBot(k)) { if (runsBots) { const fresh = S.phase === 'roll' && !S.again; botTimer = setTimeout(() => act(H.botStep), (fresh ? 1100 : 650) / (prefs.speed * BOT_X)); } return; }
   if (!isHuman(k)) return;
@@ -722,6 +783,7 @@ function next() {
   else if (S.phase === 'gamble') gambleSheet();
   else if (S.phase === 'choose') chooseSheet();
   else if (S.phase === 'debt') debtSheet();
+  else if (S.phase === 'stall') stallSheet();
 }
 function save() { if (S && S.phase !== 'over' && !NET) store.set(SAVE, S); }
 
@@ -896,7 +958,7 @@ function showCard(e) {
       let t = 0;
       const done = () => { clearTimeout(t); closeModal(); res(); };
       $('#ok', m).onclick = done;
-      if (!human) t = setTimeout(done, 4200 / prefs.speed);
+      t = setTimeout(done, (human ? 6000 : 4200) / prefs.speed);
     });
   });
 }
@@ -1109,11 +1171,12 @@ function tip(key, text) {
 }
 function menu() {
   soft(true);
-  openModal(`<div class="sheet" style="max-width:420px"><h2>Menu</h2><div class="row"><button class="alt" id="snd">Sound: ${prefs.sound ? 'on' : 'off'}</button><button class="alt" id="spd">Speed: ${prefs.speed}x</button><button class="alt" id="tips">Tips: ${prefs.tips ? 'on' : 'off'}</button></div><div class="row"><button class="alt" id="watch" style="flex:1">Watch opponents' moves: ${prefs.watch === false ? 'off' : 'on'}</button></div><p class="hintc" style="margin:2px 0 0">${prefs.watch === false ? "Off: bots' pieces jump straight to where they land." : "On: you see every step a bot's piece takes."}</p><details style="margin-top:10px"><summary><b>How to play</b></summary>${rulesHTML()}</details><div class="row"><button class="alt" id="quit">New game</button><button class="big" id="x">Back to game</button></div></div>`, (m) => {
+  openModal(`<div class="sheet" style="max-width:420px"><h2>Menu</h2><div class="row"><button class="alt" id="snd">Sound: ${prefs.sound ? 'on' : 'off'}</button><button class="alt" id="spd">Speed: ${prefs.speed}x</button><button class="alt" id="tips">Tips: ${prefs.tips ? 'on' : 'off'}</button></div><div class="row"><button class="alt" id="watch" style="flex:1">Watch opponents' moves: ${prefs.watch === false ? 'off' : 'on'}</button><button class="alt" id="aend" style="flex:1">Auto end turn: ${prefs.autoEnd === false ? 'off' : 'on'}</button></div><p class="hintc" style="margin:2px 0 0">${prefs.watch === false ? "Off: bots' pieces jump straight to where they land." : "On: you see every step a bot's piece takes."}</p><details style="margin-top:10px"><summary><b>How to play</b></summary>${rulesHTML()}</details><div class="row"><button class="alt" id="quit">New game</button><button class="big" id="x">Back to game</button></div></div>`, (m) => {
     $('#x', m).onclick = closeModal;
     $('#snd', m).onclick = () => { prefs.sound = !prefs.sound; store.set(PREFS, prefs); menu(); };
     $('#tips', m).onclick = () => { prefs.tips = !prefs.tips; store.set(PREFS, prefs); menu(); };
     $('#watch', m).onclick = () => { prefs.watch = prefs.watch === false; store.set(PREFS, prefs); menu(); };
+    $('#aend', m).onclick = () => { prefs.autoEnd = prefs.autoEnd === false; store.set(PREFS, prefs); menu(); };
     $('#spd', m).onclick = () => { prefs.speed = prefs.speed === 1 ? 2 : prefs.speed === 2 ? 4 : 1; store.set(PREFS, prefs); const b = $('#bSpeed'); if (b) b.textContent = prefs.speed + 'x'; menu(); };
     $('#quit', m).onclick = () => {
       openModal(`<div class="sheet" style="max-width:360px"><h2>Start over?</h2><p>This game will be lost.</p><div class="row"><button class="big" id="y">New game</button><button class="alt" id="n">Keep playing</button></div></div>`, (m2) => {
@@ -1145,6 +1208,48 @@ function awardsHTML(delay) {
   }
   return out.length ? `<div class="awards"><div class="awh">Awards</div>${out.join('')}</div>` : '';
 }
+// One roast per player, from what happened in their game.
+function roastAll(rank) {
+  const st = S.stats || [], N = H.SQ.filter((q) => q.type === 'prop' || q.type === 'mrt').length;
+  const g = (k, key) => (st[k] && st[k][key]) || 0;
+  const top = (key) => { let bk = -1, bv = 0; S.players.forEach((p, k) => { if (!p.out && g(k, key) > bv) { bv = g(k, key); bk = k; } }); return bk; };
+  const out = {}, used = new Set();
+  const give = (k, t, line) => { if (k < 0 || out[k] || used.has(t)) return; out[k] = [t, line]; used.add(t); };
+  rank.forEach((r) => { if (r.p.out) give(r.k, 'Financial Disaster', g(r.k, 'bought') ? 'Bought ' + g(r.k, 'bought') + ' places. Could not pay the bills. Back to the BTO queue.' : 'Ran out of cash before the fun started.'); });
+  const w = rank[0].k, owns = S.own.filter((o) => o === w).length;
+  if (owns >= N * 0.35) give(w, 'Property Tycoon', 'Owns ' + owns + ' places. Still complains about GST.');
+  else give(w, 'Quiet Millionaire', 'Never showed off. Just counted the money.');
+  const k1 = top('rentGot'); if (k1 >= 0 && g(k1, 'rentGot') > 1500) give(k1, 'Biggest Landlord', 'Collected ' + fmt(g(k1, 'rentGot')) + ' in rent. The tenants send their regards.');
+  const k2 = top('rentPaid'); if (k2 >= 0 && g(k2, 'rentPaid') > 1500) give(k2, 'Kena Most Rent', 'Paid ' + fmt(g(k2, 'rentPaid')) + ' in rent. Generous to a fault.');
+  const k3 = top('sabbed'); if (k3 >= 0 && g(k3, 'sabbed') >= 2) give(k3, 'Everyone\'s Target', 'Sabotaged ' + g(k3, 'sabbed') + ' times. Must be the face.');
+  const k4 = top('sab'); if (k4 >= 0 && g(k4, 'sab') >= 2) give(k4, 'Chief Troublemaker', 'Played ' + g(k4, 'sab') + ' sabotage cards. The MP office knows them by name.');
+  const k5 = top('coe'); if (k5 >= 0) give(k5, 'COE Warrior', 'Paid big for a COE. Worth it, trust me.');
+  const k6 = top('tekong'); if (k6 >= 0 && g(k6, 'tekong') >= 2) give(k6, 'Tekong Regular', g(k6, 'tekong') + ' trips to Tekong. Practically a resident.');
+  const k7 = top('tenants'); if (k7 >= 0 && g(k7, 'tenants') > 300) give(k7, 'Landlord Life', 'Tenants paid ' + fmt(g(k7, 'tenants')) + '. Passive income king.');
+  const k8 = top('ang'); if (k8 >= 0 && g(k8, 'ang') > 0) give(k8, 'Ang Bao Hunter', fmt(g(k8, 'ang')) + ' from hawker ang baos. Uncle\'s favourite.');
+  const k9 = top('bought'); if (k9 >= 0) give(k9, 'Shopaholic', g(k9, 'bought') + ' places bought. Never saw a showflat they did not like.');
+  const last = rank[rank.length - 1].k;
+  give(last, 'Still Renting', 'Next game confirm huat. Maybe.');
+  rank.forEach((r) => give(r.k, 'Steady Lah', 'Middle of the pack, zero drama.'));
+  rank.forEach((r) => { if (!out[r.k]) out[r.k] = ['Steady Lah', 'Middle of the pack, zero drama.']; });
+  return out;
+}
+function countUp(el, v, delay, dur) {
+  setTimeout(() => {
+    const t0 = performance.now();
+    const f = (t) => { const x = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - x, 3); el.textContent = fmt(Math.round(v * e / 10) * 10); if (x < 1) requestAnimationFrame(f); };
+    requestAnimationFrame(f);
+  }, delay);
+}
+function shareResult(rank, roasts, btn) {
+  const lines = rank.map((r, n) => (n + 1) + '. ' + r.p.name + ' ' + (r.p.out ? 'bankrupt' : fmt(r.v)) + ' - ' + roasts[r.k][0]);
+  const url = location.protocol.startsWith('http') && /github\.io$/.test(location.hostname) ? location.origin + location.pathname : 'https://zackontherun.github.io/HuatAh/';
+  const text = 'Huat Ah! results\n' + lines.join('\n') + '\nPlay: ' + url;
+  track('share', 'Shared result');
+  if (navigator.share) { navigator.share({ text }).catch(() => {}); return; }
+  const ok = () => { btn.textContent = 'Copied!'; setTimeout(() => { btn.textContent = 'Share result'; }, 1600); };
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(ok, () => {}); else ok();
+}
 function recordWin() {
   if (!S || S.winCounted || S.winner < 0) return;
   S.winCounted = true;
@@ -1161,16 +1266,18 @@ function tallyHTML(names, hiName) {
 }
 
 function gameOver() {
-  if (S && !S.tracked) { S.tracked = true; track('finish-' + gameKind(S), 'Game finished'); }
+  if (S && !S.tracked) { S.tracked = true; track('finish-' + (NET && !S.daily ? 'online' : gameKind(S)), 'Game finished'); }
   recordWin();
   $('#tip').classList.remove('show');
   const rank = S.players.map((p, k) => ({ p, k, v: p.out ? -1 : H.netWorth(S, k) })).sort((a, b) => b.v - a.v);
   const w = S.players[S.winner];
-  const CAP = ['Property king', 'Landlord in training', 'Still renting', 'Back to the BTO queue'];
-  const capFor = (r, n) => r.p.out ? 'Bankrupt, GG' : n === 0 ? CAP[0] : n === rank.length - 1 ? CAP[3] : CAP[Math.min(n, 2)];
-  const steps = rank.length, gap = 0.55, roll = gap * (steps - 1) + 0.9;
+  const steps = rank.length, gap = 0.9, roll = gap * (steps - 1) + 1.4;
+  const roasts = roastAll(rank);
   soft(false);
-  openModal(`<div class="sheet over" style="max-width:440px;text-align:center"><div class="kingtok" style="width:70px;height:70px;margin:0 auto">${Art.token(w.token)}</div><h2 class="ovh"><span class="wait">And the richest one is...</span><span class="won">${esc(H.say(w.name, 'win'))}!</span></h2><div class="list">${rank.map((r, n) => `<div class="li rv" style="border-left-color:${r.p.color};animation-delay:${(n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2)}s"><div class="t" style="text-align:left"><b>${n + 1}. ${esc(r.p.name)}</b><small>${capFor(r, n)}${r.p.out ? '' : ' · worth ' + fmt(r.v)}</small>${r.p.out ? '' : `<small class="breakdown">${fmt(r.p.cash)} cash + ${fmt(r.v - r.p.cash)} property${S.steady ? ' · Lease earnings ' + fmt(r.p.leases || 0) : ''}</small>`}</div></div>`).join('')}</div>${awardsHTML(roll + 0.6)}${dailyResult()}<div class="tallywrap rv" style="animation-delay:${(roll + 1.8).toFixed(2)}s">${tallyHTML(S.players.map((p) => p.name), w.name)}</div>${NET && !NET.host ? '<p class="wait">The host can start a rematch.</p><div class="row" style="justify-content:center"><button class="alt" id="set">Leave room</button></div>' : `<div class="row" style="justify-content:center"><button class="big" id="again">Rematch</button><button class="alt" id="set">${NET ? 'Close room' : 'Change players'}</button></div>`}</div>`, (m) => {
+  openModal(`<div class="sheet over" style="max-width:440px;text-align:center"><div class="kingtok" style="width:70px;height:70px;margin:0 auto">${Art.token(w.token)}</div><h2 class="ovh"><span class="wait">And the richest one is...</span><span class="won">${esc(H.say(w.name, 'win'))}!</span></h2><div class="list">${rank.map((r, n) => `<div class="li rv" style="border-left-color:${r.p.color};animation-delay:${(n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2)}s"><div class="t" style="text-align:left"><b>${n + 1}. ${esc(r.p.name)}</b><small class="roast"><b>${esc(roasts[r.k][0])}.</b> ${esc(roasts[r.k][1])}</small><small>${r.p.out ? 'Bankrupt, GG' : 'Worth <b class="cnt" data-v="' + r.v + '" data-d="' + (n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2) + '">$0</b>'}</small>${r.p.out ? '' : `<small class="breakdown">${fmt(r.p.cash)} cash + ${fmt(r.v - r.p.cash)} property${S.steady ? ' · Lease earnings ' + fmt(r.p.leases || 0) : ''}</small>`}</div></div>`).join('')}</div>${dailyResult()}<div class="tallywrap rv" style="animation-delay:${(roll + 1.8).toFixed(2)}s">${tallyHTML(S.players.map((p) => p.name), w.name)}</div>${NET && !NET.host ? '<p class="wait">The host can start a rematch.</p><div class="row" style="justify-content:center"><button class="alt" id="set">Leave room</button></div>' : `<div class="row" style="justify-content:center"><button class="big" id="again">Rematch</button><button class="alt" id="share">Share result</button><button class="alt" id="set">${NET ? 'Close room' : 'Change players'}</button></div>`}</div>`, (m) => {
+    m.querySelectorAll('.cnt').forEach((c) => countUp(c, +c.dataset.v, +c.dataset.d * 1000, 900));
+    const sh = $('#share', m);
+    if (sh) sh.onclick = () => shareResult(rank, roasts, sh);
     const ag = $('#again', m);
     if (ag) ag.onclick = () => { closeModal(); track('rematch', 'Rematch'); if (NET && NET.host) { NET.guests.forEach((g) => { g.seat = null; }); hostStart(); } else if (lastCfg && lastCfg.daily) startDaily(lastCfg.players.map((p) => ({ name: p.name, kind: p.kind, token: p.token }))); else startGame(lastCfg); };
     $('#set', m).onclick = () => { closeModal(); if (NET) netLeave(); S = null; setup(); };
@@ -1216,13 +1323,64 @@ function setup() {
   el.style.display = 'flex';
   const seats = (prefs.seats || DEF).map((x) => Object.assign({}, x));
   const saved = store.get(SAVE);
+  let view = 'home';
+  function startNow() {
+    const me = seats.find((x) => x.kind === 'human') || seats[0];
+    const pool = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].filter((t) => t !== me.token);
+    const used = seats.filter((x) => x.kind === 'bot' && x.token !== me.token).map((x) => x.token);
+    const toks = used.concat(pool.filter((t) => !used.includes(t))).slice(0, 2);
+    prefs.seats = seats; store.set(PREFS, prefs);
+    startGame({
+      players: [{ name: (me.name || '').trim() || 'You', kind: 'human', token: me.token, color: COLORS[0] }, { name: 'Ah Beng', kind: 'bot', token: toks[0], color: COLORS[1] }, { name: 'Auntie Mei', kind: 'bot', token: toks[1], color: COLORS[2] }],
+      maxRounds: 15, botStyle: 'kiasu', ballot: true, auctions: true, powers: true, chaos: false, now: true,
+    });
+  }
+  function drawHome() {
+    el.innerHTML = `<div class="wrap home"><div><h1>Huat Ah!</h1><div class="sub">The Singapore property game. BTO to GCB, one dice roll at a time.</div><div class="hero"></div>${saved ? '<button class="big" id="resume" style="width:100%;margin-top:8px">Continue last game</button>' : ''}${tallyHTML() ? `<div class="setally">${tallyHTML()}</div>` : ''}</div>
+    <div class="homeb">
+      <button class="hb now" id="now"><span class="hi">\u{1F3B2}</span><span><b>Play now</b><small>You vs 2 bots, 15 rounds. Jump straight in.</small></span></button>
+      <button class="hb friends" id="friends"><span class="hi">\u{1F465}</span><span><b>Play with friends</b><small>Online with a room code, or pass one phone around.</small></span></button>
+      <button class="hb daily" id="daily"><span class="hi">\u{1F3C6}</span><span><b>Daily challenge</b><small>${dailyLine()}</small></span></button>
+      <button class="hb custom" id="custom"><span class="hi">\u2699\uFE0F</span><span><b>Custom game</b><small>Pick players, characters, length and house rules.</small></span></button>
+      <button class="ghost" id="rules" style="width:100%">How to play</button>
+    </div></div>`;
+    const hero = $('.hero', el);
+    hero.innerHTML = heroSVG();
+    $('#now', el).onclick = () => { Snd.click(); track('play-now', 'Play now'); startNow(); };
+    $('#friends', el).onclick = () => { Snd.click(); friendsSheet(); };
+    $('#daily', el).onclick = () => { prefs.seats = seats; store.set(PREFS, prefs); startDaily(seats); };
+    $('#custom', el).onclick = () => { Snd.click(); view = 'custom'; draw(); };
+    $('#rules', el).onclick = () => showHowTo();
+    const rt = $('#rtally', el);
+    if (rt) rt.onclick = () => { if (rt.dataset.sure) { store.del(WINS); Snd.click(); draw(); } else { rt.dataset.sure = '1'; rt.textContent = 'Tap again to reset'; } };
+    const r = $('#resume', el);
+    if (r) r.onclick = () => { lastCfg = null; S = saved; el.style.display = 'none'; begin(); };
+  }
+  function friendsSheet() {
+    soft(true);
+    openModal(`<div class="sheet online"><h2>Play with friends</h2><p>How are you playing?</p>
+      <button class="online" id="fOn"><b>Everyone on their own phone</b><small>Host a room and share a 4-letter code.</small></button>
+      <button class="online pass" id="fPass"><b>Pass one phone around</b><small>Set up the players, then take turns on this phone.</small></button>
+      <div class="row"><button class="alt" id="fX">Back</button></div></div>`, (m) => {
+      $('#fOn', m).onclick = () => { closeModal(); prefs.seats = seats; store.set(PREFS, prefs); onlineSheet(); };
+      $('#fPass', m).onclick = () => {
+        closeModal();
+        if (seats.filter((x) => x.kind === 'human').length < 2) { const k = seats.findIndex((x, i) => i > 0 && x.kind !== 'human'); if (k > 0) { seats[k].kind = 'human'; if (/^(Ah Beng|Auntie Mei|Uncle Lim)$/.test(seats[k].name || '')) seats[k].name = 'Player ' + (k + 1); } }
+        view = 'custom'; draw();
+      };
+      $('#fX', m).onclick = () => closeModal();
+    });
+  }
+  function heroSVG() { return `<svg viewBox="0 0 400 160" aria-hidden="true" style="background:linear-gradient(#ffe9b0,#ffd27a)">${Art.skyline().replace(/^<svg[^>]*>/, '<g transform="scale(.34) translate(0 270)">').replace('</svg>', '</g>')}${seats.filter((x) => x.kind !== 'off').map((x, k) => `<g transform="translate(${40 + k * 84} ${18 + (k % 2) * 16}) scale(1.6)">${Art.TOKENS[x.token].g}</g>`).join('')}</svg>`; }
   function draw() {
-    el.innerHTML = `<div class="wrap"><div><h1>Huat Ah!</h1><div class="sub">The Singapore property game. BTO to GCB, one dice roll at a time.</div><div class="hero"></div>${saved ? '<button class="big" id="resume" style="width:100%;margin-top:8px">Continue last game</button>' : ''}${tallyHTML() ? `<div class="setally">${tallyHTML()}<button class="ghost sm" id="rtally">Reset tally</button></div>` : ''}</div>
+    if (view === 'home') return drawHome();
+    el.innerHTML = `<div class="wrap"><div><button class="ghost back" id="back">\u2190 Back</button><h1>Custom game</h1></div>
     <div><div style="font:800 18px 'Baloo 2'">Players <small class="hintc">tap a character to change it</small></div>${seats.map((s, k) => `<div class="seat" style="border-left:6px solid ${COLORS[k]}${s.kind === 'off' ? ';opacity:.55' : ''}"><button class="chr" data-k="${k}" aria-label="Change character for ${esc(s.name || 'Player ' + (k + 1))}"><span class="tk">${Art.token(s.token)}</span><small>${esc(Art.TOKENS[s.token].name)}</small><i class="ed">Change</i></button><input data-n="${k}" maxlength="12" value="${esc(s.name)}" aria-label="Name"><select data-s="${k}" aria-label="Who plays"><option value="human"${s.kind === 'human' ? ' selected' : ''}>Person</option><option value="bot"${s.kind === 'bot' ? ' selected' : ''}>Bot</option>${k > 1 ? `<option value="off"${s.kind === 'off' ? ' selected' : ''}>Off</option>` : ''}</select></div>`).join('')}
     <div style="font:800 18px 'Baloo 2';margin-top:6px">How long?</div>
     <div class="lens" role="radiogroup" aria-label="Game length">
-      <button class="lenb${prefs.len == 10 ? ' on' : ''}" data-len="10" role="radio" aria-checked="${prefs.len == 10}"><b>Quick game</b><small>10 rounds. Fast, for a short sit-down.</small></button>
-      <button class="lenb${prefs.len == 25 ? ' on' : ''}" data-len="25" role="radio" aria-checked="${prefs.len == 25}"><b>Full game</b><small>25 rounds. More time to build condos and landed into towers.</small></button>
+      <button class="lenb${prefs.len == 10 ? ' on' : ''}" data-len="10" role="radio" aria-checked="${prefs.len == 10}"><b>Quick</b><small>10 rounds. A short sit-down.</small></button>
+      <button class="lenb${prefs.len == 15 ? ' on' : ''}" data-len="15" role="radio" aria-checked="${prefs.len == 15}"><b>Standard</b><small>15 rounds. Time to build and collect.</small></button>
+      <button class="lenb${prefs.len == 25 ? ' on' : ''}" data-len="25" role="radio" aria-checked="${prefs.len == 25}"><b>Long</b><small>25 rounds. Towers everywhere.</small></button>
     </div>
     <button class="ghost endless${prefs.len == 0 ? ' on' : ''}" data-len="0">${prefs.len == 0 ? 'No round limit: play till one player is left' : 'Or play with no round limit'}</button>
     <details class="more"${prefs.moreOpen ? ' open' : ''}><summary>More options</summary>
@@ -1233,11 +1391,9 @@ function setup() {
     <label class="steady"><input type="checkbox" id="powers" ${prefs.powers ? 'checked' : ''}><span><b>Character powers</b><small>Each character has a small special power.</small></span></label>
     <label class="steady chaos"><input type="checkbox" id="chaos" ${prefs.chaos ? 'checked' : ''}><span><b>Chaos Mode</b><small>News every 2 rounds, more wild events, sabotage cards for everyone.</small></span></label>
     <div class="opt">Bots <select id="sty"><option value="kiasu"${prefs.style === 'kiasu' ? ' selected' : ''}>Kiasu (buy everything)</option><option value="chill"${prefs.style === 'chill' ? ' selected' : ''}>Chill (keep more cash)</option></select></div></details>
-    <div class="row"><button class="big" id="go">${prefs.len == 10 ? 'Start quick game' : prefs.len == 0 ? 'Start, no limit' : prefs.len == 25 ? 'Start full game' : 'Start'}</button><button class="ghost" id="rules">How to play</button></div>
-    <button class="online" id="online"><b>Play online with friends</b><small>Everyone on their own phone. Share a 4-letter room code.</small></button>
-    <button class="daily" id="daily"><b>Daily challenge</b><small>${dailyLine()}</small></button></div></div>`;
-    const hero = $('.hero', el);
-    hero.innerHTML = `<svg viewBox="0 0 400 160" aria-hidden="true" style="background:linear-gradient(#ffe9b0,#ffd27a)">${Art.skyline().replace(/^<svg[^>]*>/, '<g transform="scale(.34) translate(0 270)">').replace('</svg>', '</g>')}${seats.map((s, k) => `<g transform="translate(${40 + k * 84} ${18 + (k % 2) * 16}) scale(1.6)">${Art.TOKENS[s.token].g}</g>`).join('')}</svg>`;
+    <div class="row"><button class="big" id="go">${prefs.len == 10 ? 'Start quick game' : prefs.len == 0 ? 'Start, no limit' : prefs.len == 25 ? 'Start long game' : prefs.len == 15 ? 'Start standard game' : 'Start'}</button><button class="ghost" id="rules">How to play</button></div>
+    </div></div>`;
+    $('#back', el).onclick = () => { Snd.click(); prefs.seats = seats; store.set(PREFS, prefs); view = 'home'; draw(); };
     el.querySelectorAll('[data-k]').forEach((t) => t.onclick = () => { Snd.click(); charSheet(seats, +t.dataset.k, draw); });
     el.querySelectorAll('[data-n]').forEach((t) => t.oninput = () => { seats[+t.dataset.n].name = t.value; });
     el.querySelectorAll('[data-s]').forEach((t) => t.onchange = () => { seats[+t.dataset.s].kind = t.value; draw(); });
@@ -1251,15 +1407,8 @@ function setup() {
     const mo = $('details.more', el); if (mo) mo.ontoggle = () => { prefs.moreOpen = mo.open; };
     $('#powers', el).onchange = (e) => { prefs.powers = e.target.checked; draw(); };
     $('#chaos', el).onchange = (e) => { prefs.chaos = e.target.checked; };
-    const dly = $('#daily', el);
-    if (dly) dly.onclick = () => { prefs.seats = seats; store.set(PREFS, prefs); startDaily(seats); };
     $('#sty', el).onchange = (e) => { prefs.style = e.target.value; };
-    $('#online', el).onclick = () => { prefs.seats = seats; store.set(PREFS, prefs); Snd.click(); onlineSheet(); };
     $('#rules', el).onclick = () => showHowTo();
-    const rt = $('#rtally', el);
-    if (rt) rt.onclick = () => { if (rt.dataset.sure) { store.del(WINS); Snd.click(); draw(); } else { rt.dataset.sure = '1'; rt.textContent = 'Tap again to reset'; } };
-    const r = $('#resume', el);
-    if (r) r.onclick = () => { lastCfg = null; S = saved; el.style.display = 'none'; begin(); };
     $('#go', el).onclick = () => {
       const play = seats.filter((s) => s.kind !== 'off');
       if (play.length < 2) return;
@@ -1317,7 +1466,9 @@ function track(name, title) {
 }
 function gameKind(cfg) {
   const humans = cfg.players.filter((p) => p.kind === 'human').length;
-  return (cfg.maxRounds ? (cfg.maxRounds <= 10 ? 'quick' : 'full') : 'nolimit') + '-' + (humans > 1 ? 'friends' : 'vsbots');
+  if (cfg.daily) return 'daily';
+  const len = cfg.maxRounds ? (cfg.maxRounds <= 10 ? 'quick' : cfg.maxRounds <= 15 ? 'standard' : 'full') : 'nolimit';
+  return len + '-' + (cfg.online ? 'online' : humans > 1 ? 'friends' : 'vsbots');
 }
 function startGame(cfg) {
   lastCfg = cfg; FEED = []; TIPS_SEEN = new Set();
@@ -1399,6 +1550,67 @@ function auctionSheet() {
   });
 }
 
+// ---------------- MRT breakdown: Grab or wait ----------------
+function stallSheet() {
+  if (!S || S.phase !== 'stall' || !isHuman(S.turn) || modal.classList.contains('show')) return;
+  const pl = S.players[S.turn], can = pl.cash >= H.GRAB;
+  soft(false);
+  openModal(`<div class="cardbox stallbox"><div class="bigemo">\u{1F687}</div><h3>MRT breakdown again?!</h3><p>${humans() > 1 ? '<b>' + esc(pl.name) + ':</b> ' : ''}The train is stuck. What do you do?</p>
+    <div class="row"><button class="go" id="sg"${can ? '' : ' disabled'}>\u{1F695} Take a Grab<small>Pay ${fmt(H.GRAB)} and roll as usual</small></button><button class="alt" id="sw">\u{1F687} Wait for the train<small>No move, get ${fmt(H.WAIT_PAY)}</small></button></div>${can ? '' : '<p class="hintc">Not enough cash for a Grab.</p>'}</div>`, (m) => {
+    $('#sg', m).onclick = () => { closeModal(); act(H.stallChoice, true); };
+    $('#sw', m).onclick = () => { closeModal(); act(H.stallChoice, false); };
+  });
+}
+
+// ---------------- COE bidding war ----------------
+let coeShown = -1;
+function coeSheet() {
+  if (!S || S.phase !== 'coe') return;
+  const k = H.coeBidder(S), pl = S.players[k];
+  if (!isHuman(k) || modal.classList.contains('show')) return;
+  const cap = Math.max(0, Math.min(H.COE_MAX, Math.floor(pl.cash / H.COE_STEP) * H.COE_STEP));
+  const ask = () => {
+    let v = Math.min(cap, Math.round(cap * 0.2 / H.COE_STEP) * H.COE_STEP);
+    soft(false);
+    openModal(`<div class="sheet coeSheet"><h3>COE bidding war${humans() > 1 ? ' \u00b7 ' + esc(pl.name) : ''}</h3><p>Bid in secret. Top bid pays and wins <b>${H.COE_PRIZE} Pick 1 of 2 rolls</b>. Everyone else pays nothing.</p>
+      <div class="coeAmt" id="cv">${fmt(v)}</div><input type="range" id="cr" min="0" max="${cap}" step="${H.COE_STEP}" value="${v}" aria-label="Your bid"${cap ? '' : ' disabled'}>
+      <p class="hintc">You have ${fmt(pl.cash)}. Most you can bid: ${fmt(cap)}.</p>
+      <div class="row"><button class="go" id="cb">Seal bid</button><button class="alt" id="coePass">Pass (bid $0)</button></div></div>`, (m) => {
+      const r = $('#cr', m), cv = $('#cv', m);
+      r.oninput = () => { v = +r.value; cv.textContent = fmt(v); };
+      $('#cb', m).onclick = () => { Snd.stamp(); closeModal(); act(H.coeBid, v); };
+      $('#coePass', m).onclick = () => { Snd.click(); closeModal(); act(H.coeBid, 0); };
+    });
+  };
+  if (humans() > 1 && !NET && coeShown !== k) {
+    coeShown = k; soft(false);
+    openModal(`<div class="cardbox passbox"><div class="bigemo">\u{1F648}</div><h3>Pass the phone to ${esc(pl.name)}</h3><p>COE bids are secret. Everyone else, look away!</p><div class="row"><button class="go" id="pr">I'm ${esc(pl.name)}, show me</button></div></div>`, (m) => { $('#pr', m).onclick = () => { closeModal(); ask(); }; });
+    return;
+  }
+  ask();
+}
+async function coeReveal(e) {
+  coeShown = -1;
+  const rows = e.bids.slice().sort((x, y) => y.amt - x.amt);
+  soft(true);
+  openModal(`<div class="cardbox coeReveal"><h3>COE results</h3><div class="coeCount" id="cc">3</div><div class="coeRows">${rows.map((b) => `<div class="coeRow${b.p === e.winner ? ' win' : ''}" style="--c:${S.players[b.p].color}"><span class="tk">${Art.token(S.players[b.p].token)}</span><b>${esc(S.players[b.p].name)}</b><span class="amt">${fmt(b.amt)}</span></div>`).join('')}</div><p class="coeWin"></p><div class="row"><button class="go" id="ok">Ok</button></div></div>`);
+  const m = modal, cc = $('#cc', m);
+  for (const n of ['3', '2', '1']) { if (cc) cc.textContent = n; Snd.click(); await W(520); }
+  if (cc) cc.remove();
+  const rs = m.querySelectorAll('.coeRow');
+  for (let j = rs.length - 1; j >= 0; j--) { rs[j].classList.add('show'); Snd.coin(); await W(380); }
+  const wn = $('.coeWin', m);
+  if (e.winner >= 0) {
+    if (wn) wn.textContent = (e.tie ? 'Tie! Lucky draw goes to ' : '') + H.say(S.players[e.winner].name, 'pay') + ' ' + fmt(e.amt) + ' and gets ' + e.prize + ' Pick 1 of 2 rolls!';
+    Snd.huat(); FX.burst(innerWidth / 2, innerHeight / 2, 24, 'coin'); face(e.winner, '🤑');
+    S.players.forEach((o, j) => { if (j !== e.winner && !o.out && e.bids.some((b) => b.p === j && b.amt > 0)) face(j, '😭'); });
+    feed('Won the COE war for ' + fmt(e.amt), e.winner);
+    if (!isHuman(e.winner)) botSay(e.winner, 'huat', true);
+    if (isHuman(e.winner)) tip('coe', 'Your COE gives you Pick 1 of 2 rolls. Look for the button next to Roll.');
+  } else { if (wn) wn.textContent = 'Nobody bid. Car-lite Singapore!'; feed('Nobody bid in the COE war'); }
+  await new Promise((res) => { let done = false; const fin = () => { if (done) return; done = true; if ($('.coeReveal', modal)) closeModal(); res(); }; const ok = $('#ok', m); if (ok) ok.onclick = fin; setTimeout(fin, 4500); });
+}
+
 // ---------------- Faces ----------------
 function face(k, mood) {
   if (k == null || k < 0 || !S || !S.players[k] || S.players[k].out) return;
@@ -1457,7 +1669,7 @@ function sabSheet() {
 // Phones connect directly (WebRTC) using the free public PeerJS service to find each other.
 const ROOM_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 const MAX_SEATS = 4;
-const CMD_OK = new Set(['roll', 'jailPay', 'jailCard', 'useItem', 'rollTwo', 'rollAgain', 'itemAgain', 'endTurn', 'buy', 'decline', 'pickAng', 'payDebt', 'giveUp', 'answerProposal', 'applyTrade', 'propose', 'gamble', 'aucBid', 'chooseRoll', 'useSab']);
+const CMD_OK = new Set(['stallChoice', 'coeBid', 'roll', 'jailPay', 'jailCard', 'useItem', 'rollTwo', 'rollAgain', 'itemAgain', 'endTurn', 'buy', 'decline', 'pickAng', 'payDebt', 'giveUp', 'answerProposal', 'applyTrade', 'propose', 'gamble', 'aucBid', 'chooseRoll', 'useSab']);
 function cmdName(fn) {
   for (const k in CMD_X) if (CMD_X[k] === fn) return k;
   for (const k in H) if (H[k] === fn) return k;
@@ -1515,6 +1727,7 @@ function netBcast(m) { if (!NET || !NET.host) return; const raw = clone(m); NET.
 function actorNow() {
   if (!S) return -1;
   if (S.phase === 'auction') return H.aucBidder(S);
+  if (S.phase === 'coe') return H.coeBidder(S);
   if (S.phase === 'deal' && S.proposal) return S.proposal.to;
   if (S.phase === 'debt' && S.debt) return S.debt.p;
   return S.turn;

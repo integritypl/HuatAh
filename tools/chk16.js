@@ -20,6 +20,8 @@ async function step(p,step,opt={}){
   if(id('#aout')){(step%3===0&&id('#a1')&&!id('#a1').disabled?id('#a1'):id('#aout')).click();stat.auc++;return;}
   if(id('#yes')||id('#no')){(id('#yes')&&!id('#yes').disabled&&step%3?id('#yes'):id('#no')).click();return;}
   if(id('#ok')){id('#ok').click();return;}
+  if(id('#cb')){const r=id('#cr');if(r&&!r.disabled){r.value=String(Math.min(+r.max,(step%4)*400));r.dispatchEvent(new p.win.Event('input'));}id('#cb').click();stat.coe=(stat.coe||0)+1;return;}
+  if(id('#sg')){(step%2&&!id('#sg').disabled?id('#sg'):id('#sw')).click();stat.stall=(stat.stall||0)+1;return;}
   if(id('[data-ang]')){const bs=[...m.querySelectorAll('[data-ang]')].filter(b=>!b.disabled);if(bs.length)bs[0].click();return;}
   if(id('[data-r]')){id('[data-r]').click();return;}
   if(id('#y')&&id('#n')){(step%2?id('#y'):id('#n')).click();stat.deals++;return;}
@@ -35,13 +37,13 @@ async function step(p,step,opt={}){
 (async()=>{
  const A=await boot('host'),B=await boot('guest'),C=await boot('guest2');
  // host
- $(A.d,'#online').click();await sleep(20);type(A.win,$(A.d,'#onm'),'Zack');$(A.d,'#hostB').click();await sleep(50);
+ $(A.d,'#friends').click();await sleep(10);$(A.d,'#fOn').click();await sleep(20);type(A.win,$(A.d,'#onm'),'Zack');$(A.d,'#hostB').click();await sleep(50);
  const code=$(A.d,'.roomcode').textContent;console.log('room code:',code,'| host lobby open:',!!$(A.d,'.lobby'),'| start disabled while alone:',$(A.d,'#startB').disabled);
  // bad code
- $(B.d,'#online').click();await sleep(20);type(B.win,$(B.d,'#onm'),'Bun');$(B.d,'#code').value='ZZZZ';$(B.d,'#joinB').click();await sleep(50);
+ $(B.d,'#friends').click();await sleep(10);$(B.d,'#fOn').click();await sleep(20);type(B.win,$(B.d,'#onm'),'Bun');$(B.d,'#code').value='ZZZZ';$(B.d,'#joinB').click();await sleep(50);
  console.log('wrong code message:',$(B.d,'#err').textContent);
  $(B.d,'#code').value=code.toLowerCase();$(B.d,'#joinB').click();await sleep(80);
- $(C.d,'#online').click();await sleep(20);type(C.win,$(C.d,'#onm'),'Kai');$(C.d,'#code').value=code;$(C.d,'#joinB').click();await sleep(80);
+ $(C.d,'#friends').click();await sleep(10);$(C.d,'#fOn').click();await sleep(20);type(C.win,$(C.d,'#onm'),'Kai');$(C.d,'#code').value=code;$(C.d,'#joinB').click();await sleep(80);
  console.log('host lobby people:',[...A.d.querySelectorAll('.lobby .li b')].map(x=>x.textContent).join(', '),'| guest lobby:',[...B.d.querySelectorAll('.lobby .li b')].map(x=>x.textContent).join(', '));
  const toks=[...A.d.querySelectorAll('.lobby .li .tk')].length;
  A.d.querySelector('.botsRow [data-b="1"]').click();await sleep(30);

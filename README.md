@@ -14,6 +14,13 @@ Tick **Steady rent** on the setup screen for a 10- or 25-round game. Leave it of
 
 Each round ends with a bank payment to every player for their unmortgaged homes. The payment is based on list price, rounded to the nearest $10k per home. A single property earns 1%, a complete set earns 2%, one to four storeys earn 3–6%, and a tower earns 8%. Buildings of three storeys or more charge about 35% less landing rent. News and final-round multipliers affect landing rent only.
 
+### What's new in 1.5
+
+- **Calmer look:** one neutral board, with colour only for colour sets and owners. Special squares show just their name and picture; tap any square for details.
+- **Simpler player cards:** name, cash and number of places. Tap a player for their net worth and power.
+- **Slower bot moves**, and a **Watch opponents' moves** switch in the menu to skip their steps.
+- **More options** folded away on the start screen.
+
 ### What's new in 1.4
 
 - **Auctions:** when someone passes on a place, everyone bids for it (turn off on the start screen).

@@ -16,7 +16,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let S = null;               // engine state
 let disp = { cash: [], pos: [] };
 let busy = false, botTimer = 0;
-let prefs = Object.assign({ sound: true, speed: 1, seats: null, len: 25, style: 'kiasu', tips: true, tut: 0, auctions: true, powers: true, chaos: false }, store.get(PREFS) || {});
+let prefs = Object.assign({ sound: true, speed: 1, seats: null, len: 25, style: 'kiasu', tips: true, tut: 0, auctions: true, powers: true, chaos: false, watch: true }, store.get(PREFS) || {});
 if (prefs.ballot == null) prefs.ballot = true;
 let L = { cs: 42, cw: 42, ch: 42, land: true };
 // Routine bot moves run faster so you spend your time deciding, not waiting.
@@ -26,7 +26,7 @@ let fastNow = false;
 const W = (ms) => sleep(ms / (prefs.speed * (fastNow ? BOT_X : 1)));
 const SLOW_EV = new Set(['news', 'rumour', 'wild', 'gamble', 'gambleResult', 'set', 'finalRound', 'card', 'angpick', 'proposal', 'over', 'bankrupt', 'useItem', 'shield', 'auction', 'aucEnd', 'sab', 'sabGet', 'stall', 'choice', 'rentOff']);
 function routine(e) {
-  if (!S || isHuman(S.turn) || SLOW_EV.has(e.t)) return false;
+  if (!S || isHuman(S.turn) || SLOW_EV.has(e.t) || e.t === 'move') return false;
   if (e.t === 'rent' || e.t === 'cash' || e.t === 'banner') return !(isHuman(e.to) || isHuman(e.p)) && !(lastRent && (isHuman(lastRent.to) || lastRent.amt >= BIG_RENT));
   return true;
 }
@@ -308,8 +308,7 @@ function renderCells() {
       if (o < 0) t = fmt(q.price);
       else if (S.mort[i]) { t = 'No rent'; cls += ' mort'; }
       else { const r = H.landingRent(S, i, 7); t = (q.type === 'util' ? '≈' : '') + fmt(r); cls += ' own'; bg = S.players[o].color; }
-    } else if (q.type === 'tax') t = '-' + fmt(q.amount);
-    else if (q.type === 'payday') t = '+' + fmt(H.PAYDAY);
+    }
     pr.className = cls; pr.textContent = t; pr.style.background = bg; pr.style.display = t ? '' : 'none';
     el.classList.toggle('owned', o >= 0);
     if (o >= 0) {
@@ -379,7 +378,7 @@ function renderPlayers() {
   round.textContent = final ? 'Final · 2× rent' : 'Round ' + (S.maxRounds ? Math.min(S.round, S.maxRounds) + '/' + S.maxRounds : S.round);
   round.classList.toggle('final', final);
   const rk = ranks(), ORD = ['1st', '2nd', '3rd', '4th'];
-  el.innerHTML = S.players.map((p, k) => `<div class="pl${k === S.turn && S.phase !== 'over' ? ' on' : ''}${k === spotK ? ' pick' : ''}${p.out ? ' out' : ''}" id="pl${k}" style="--pc:${p.color}"><div class="tk">${Art.token(p.token)}${p.out ? '' : `<span class="rk r${rk[k]}">${ORD[rk[k]]}</span>`}</div><div><div class="nm">${esc(p.name)}${p.jail ? '<span class="tag jail">Tekong</span>' : ''}</div>${p.out ? '' : `<div class="worth">Worth <b>${fmt(H.netWorth(S, k))}</b></div>`}<div class="cash${!p.out && disp.cash[k] < 500 ? ' low' : ''}">${p.out ? 'Bankrupt' : 'Cash ' + fmt(disp.cash[k] ?? p.cash)}${p.out ? '' : `<span class="cnt">${Art.svg(IC_HOUSE, '0 0 24 24')}${S.own.filter((o) => o === k).length}</span>`}${p.item && !p.out ? `<span class="tag itm i-${p.item}">${ITEM_SHORT[p.item]}</span>` : ''}${!p.out && p.sabs && p.sabs.length ? `<span class="tag sabt" title="Sabotage cards">${p.sabs.length}✋</span>` : ''}${!p.out && p.rentOff >= S.round ? '<span class="tag off">No rent</span>' : ''}${!p.out && p.stall ? '<span class="tag off">MRT down</span>' : ''}</div></div></div>`).join('');
+  el.innerHTML = S.players.map((p, k) => `<div class="pl${k === S.turn && S.phase !== 'over' ? ' on' : ''}${k === spotK ? ' pick' : ''}${p.out ? ' out' : ''}" id="pl${k}" style="--pc:${p.color}"><div class="tk">${Art.token(p.token)}${p.out ? '' : `<span class="rk r${rk[k]}">${ORD[rk[k]]}</span>`}</div><div><div class="nm">${esc(p.name)}${p.jail ? '<span class="tag jail">Tekong</span>' : ''}</div><div class="cash${!p.out && disp.cash[k] < 500 ? ' low' : ''}">${p.out ? 'Bankrupt' : 'Cash ' + fmt(disp.cash[k] ?? p.cash)}${p.out ? '' : `<span class="cnt">${Art.svg(IC_HOUSE, '0 0 24 24')}${S.own.filter((o) => o === k).length}</span>`}${p.item && !p.out ? `<span class="tag itm i-${p.item}">${ITEM_SHORT[p.item]}</span>` : ''}${!p.out && p.sabs && p.sabs.length ? `<span class="tag sabt" title="Sabotage cards">${p.sabs.length}✋</span>` : ''}${!p.out && p.rentOff >= S.round ? '<span class="tag off">No rent</span>' : ''}${!p.out && p.stall ? '<span class="tag off">MRT down</span>' : ''}</div></div></div>`).join('');
   const who = $('#msg .who');
   if (who && S.players[S.turn]) who.innerHTML = Art.token(S.players[S.turn].token);
 }
@@ -393,7 +392,7 @@ function spotlight(k) {
   board.classList.add('spot');
   mine.forEach((q) => { const c = $('#c' + q.i); if (c) c.classList.add('pick'); });
   const pl = $('#pl' + k); if (pl) pl.classList.add('pick');
-  const pwr = S.powers && H.POWERS[S.players[k].token] ? ' Power: ' + H.POWERS[S.players[k].token].text : '';
+  const pwr = ' Worth ' + fmt(H.netWorth(S, k)) + '.' + (S.powers && H.POWERS[S.players[k].token] ? ' Power: ' + H.POWERS[S.players[k].token].text : '');
   msg((mine.length ? H.say(S.players[k].name, 'own') + ' ' + mine.length + ' ' + (mine.length === 1 ? 'property' : 'properties') + '.' : H.say(S.players[k].name, 'own') + ' nothing yet.') + pwr);
   Snd.click();
   spotT = setTimeout(off, 5000);
@@ -530,14 +529,15 @@ async function play(ev) {
     switch (e.t) {
       case 'dice': Snd.dice(); setDice(e.d, true); msg(S.players[e.p].name + ' rolled ' + (e.d[0] + e.d[1]) + (e.d[0] === e.d[1] ? ', doubles!' : '')); feed('Rolled ' + (e.d[0] + e.d[1]) + (e.d[0] === e.d[1] ? ' (doubles)' : ''), e.p); await W(isHuman(e.p) ? 650 : 850); break;
       case 'move': {
+        if (!e.direct && e.from >= 0 && prefs.watch === false && !isHuman(e.p)) { disp.pos[e.p] = e.to; placeAll(); placeTok(e.p, true); hl(e.to); renderSpot(e.p); Snd.step(); await W(450); break; }
         if (e.direct || e.from < 0) { disp.pos[e.p] = e.to; placeAll(); placeTok(e.p, true); renderSpot(e.p); Snd.step(); await W(350); break; }
         let k = e.from;
         while (k !== e.to) {
           k = e.back ? (k - 1 + H.N) % H.N : (k + 1) % H.N;
-          disp.pos[e.p] = k; placeTok(e.p, true); Snd.step(); await W(isHuman(e.p) ? 140 : 190);
+          disp.pos[e.p] = k; placeTok(e.p, true); Snd.step(); await W(isHuman(e.p) ? 140 : 260);
         }
         placeAll(); hl(e.to); renderSpot(e.p);
-        await W(isHuman(e.p) ? 150 : 450); break;
+        await W(isHuman(e.p) ? 150 : 600); break;
       }
       case 'cash': {
         disp.cash[e.p] += e.d;
@@ -1087,10 +1087,11 @@ function tip(key, text) {
 }
 function menu() {
   soft(true);
-  openModal(`<div class="sheet" style="max-width:420px"><h2>Menu</h2><div class="row"><button class="alt" id="snd">Sound: ${prefs.sound ? 'on' : 'off'}</button><button class="alt" id="spd">Speed: ${prefs.speed}x</button><button class="alt" id="tips">Tips: ${prefs.tips ? 'on' : 'off'}</button></div><details style="margin-top:10px"><summary><b>How to play</b></summary>${rulesHTML()}</details><div class="row"><button class="alt" id="quit">New game</button><button class="big" id="x">Back to game</button></div></div>`, (m) => {
+  openModal(`<div class="sheet" style="max-width:420px"><h2>Menu</h2><div class="row"><button class="alt" id="snd">Sound: ${prefs.sound ? 'on' : 'off'}</button><button class="alt" id="spd">Speed: ${prefs.speed}x</button><button class="alt" id="tips">Tips: ${prefs.tips ? 'on' : 'off'}</button></div><div class="row"><button class="alt" id="watch" style="flex:1">Watch opponents' moves: ${prefs.watch === false ? 'off' : 'on'}</button></div><p class="hintc" style="margin:2px 0 0">${prefs.watch === false ? "Off: bots' pieces jump straight to where they land." : "On: you see every step a bot's piece takes."}</p><details style="margin-top:10px"><summary><b>How to play</b></summary>${rulesHTML()}</details><div class="row"><button class="alt" id="quit">New game</button><button class="big" id="x">Back to game</button></div></div>`, (m) => {
     $('#x', m).onclick = closeModal;
     $('#snd', m).onclick = () => { prefs.sound = !prefs.sound; store.set(PREFS, prefs); menu(); };
     $('#tips', m).onclick = () => { prefs.tips = !prefs.tips; store.set(PREFS, prefs); menu(); };
+    $('#watch', m).onclick = () => { prefs.watch = prefs.watch === false; store.set(PREFS, prefs); menu(); };
     $('#spd', m).onclick = () => { prefs.speed = prefs.speed === 1 ? 2 : prefs.speed === 2 ? 4 : 1; store.set(PREFS, prefs); const b = $('#bSpeed'); if (b) b.textContent = prefs.speed + 'x'; menu(); };
     $('#quit', m).onclick = () => {
       openModal(`<div class="sheet" style="max-width:360px"><h2>Start over?</h2><p>This game will be lost.</p><div class="row"><button class="big" id="y">New game</button><button class="alt" id="n">Keep playing</button></div></div>`, (m2) => {
@@ -1201,12 +1202,14 @@ function setup() {
       <button class="lenb${prefs.len == 25 ? ' on' : ''}" data-len="25" role="radio" aria-checked="${prefs.len == 25}"><b>Full game</b><small>25 rounds. More time to build condos and landed into towers.</small></button>
     </div>
     <button class="ghost endless${prefs.len == 0 ? ' on' : ''}" data-len="0">${prefs.len == 0 ? 'No round limit: play till one player is left' : 'Or play with no round limit'}</button>
+    <details class="more"${prefs.moreOpen ? ' open' : ''}><summary>More options</summary>
+    <label class="steady"><input type="checkbox" id="watchS" ${prefs.watch === false ? '' : 'checked'}><span><b>Watch opponents' moves</b><small>See each step of the bots' pieces. Turn off to skip straight to where they land.</small></span></label>
     ${prefs.len ? `<label class="steady"><input type="checkbox" id="steady" ${prefs.steady ? 'checked' : ''}><span><b>Steady rent</b><small>Earn cash from homes every round. Collect 35% less when rivals land on buildings of 3 storeys or more.</small></span></label>` : ''}
     <label class="steady"><input type="checkbox" id="ballot" ${prefs.ballot ? 'checked' : ''}><span><b>BTO Ballot start</b><small>Everyone starts with 2 HDB homes, so deals start from round 1.</small></span></label>
     <label class="steady"><input type="checkbox" id="auctions" ${prefs.auctions ? 'checked' : ''}><span><b>Auctions</b><small>When someone passes on a place, everyone bids for it.</small></span></label>
     <label class="steady"><input type="checkbox" id="powers" ${prefs.powers ? 'checked' : ''}><span><b>Character powers</b><small>Each character has a small special power.</small></span></label>
     <label class="steady chaos"><input type="checkbox" id="chaos" ${prefs.chaos ? 'checked' : ''}><span><b>Chaos Mode</b><small>News every 2 rounds, more wild events, sabotage cards for everyone.</small></span></label>
-    <div class="opt">Bots <select id="sty"><option value="kiasu"${prefs.style === 'kiasu' ? ' selected' : ''}>Kiasu (buy everything)</option><option value="chill"${prefs.style === 'chill' ? ' selected' : ''}>Chill (keep more cash)</option></select></div>
+    <div class="opt">Bots <select id="sty"><option value="kiasu"${prefs.style === 'kiasu' ? ' selected' : ''}>Kiasu (buy everything)</option><option value="chill"${prefs.style === 'chill' ? ' selected' : ''}>Chill (keep more cash)</option></select></div></details>
     <div class="row"><button class="big" id="go">${prefs.len == 10 ? 'Start quick game' : prefs.len == 0 ? 'Start, no limit' : prefs.len == 25 ? 'Start full game' : 'Start'}</button><button class="ghost" id="rules">How to play</button></div>
     <button class="daily" id="daily"><b>Daily challenge</b><small>${dailyLine()}</small></button></div></div>`;
     const hero = $('.hero', el);
@@ -1220,6 +1223,8 @@ function setup() {
     const bal = $('#ballot', el);
     if (bal) bal.onchange = () => { prefs.ballot = bal.checked; };
     $('#auctions', el).onchange = (e) => { prefs.auctions = e.target.checked; };
+    $('#watchS', el).onchange = (e) => { prefs.watch = e.target.checked; store.set(PREFS, prefs); };
+    const mo = $('details.more', el); if (mo) mo.ontoggle = () => { prefs.moreOpen = mo.open; };
     $('#powers', el).onchange = (e) => { prefs.powers = e.target.checked; draw(); };
     $('#chaos', el).onchange = (e) => { prefs.chaos = e.target.checked; };
     const dly = $('#daily', el);

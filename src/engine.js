@@ -333,8 +333,10 @@ var Huat = (() => {
     pl.pos = to;
     ev.push({ t: 'move', p, from, to, back: !!opts.back, direct: !!opts.direct, steps: opts.steps });
     if (passed && !opts.noPay) {
-      addCash(s, p, PAYDAY, 'Payday', ev);
-      ev.push({ t: 'banner', text: 'Payday!', sub: '+' + fmt(PAYDAY), kind: 'huat' });
+      const jackpot = to === 0 && !opts.direct;
+      const amt = jackpot ? PAYDAY * 2 : PAYDAY;
+      addCash(s, p, amt, 'Payday', ev);
+      ev.push({ t: 'banner', text: jackpot ? 'Double Payday!' : 'Payday!', sub: jackpot ? 'Landed right on it: +' + fmt(amt) : '+' + fmt(amt), kind: 'huat', payday: true, jackpot });
     }
   }
   function sendTekong(s, p, ev) {

@@ -73,6 +73,15 @@ test('payday when passing start', () => {
   assert.strictEqual(s.players[0].cash, H.START_CASH + H.PAYDAY);
 });
 
+test('landing right on Payday pays double', () => {
+  const s = H.newGame(cfg(2, 'human'), 1);
+  s.players[0].pos = 33;
+  const ev = H.roll(s, [1, 2]); // to 0
+  assert.strictEqual(s.players[0].pos, 0);
+  assert.strictEqual(s.players[0].cash, H.START_CASH + H.PAYDAY * 2);
+  assert.ok(ev.some((e) => e.t === 'banner' && e.jackpot));
+});
+
 test('buy, set bonus, rent paid', () => {
   const s = H.newGame(cfg(2, 'human'), 2);
   s.own[1] = 0; s.own[3] = 0;

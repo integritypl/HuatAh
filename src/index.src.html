@@ -505,6 +505,26 @@ body:has(.sheet.over) #banner,body:has(.sheet.over) .float{display:none}
   #mid.tight #msg{min-height:16px;font-size:11px}
   #mid.tight #ticker .tk2{display:none}
 }
+.pl .tk{position:relative}
+.face{position:absolute;left:50%;bottom:78%;transform:translateX(-50%);font-size:22px;line-height:1;z-index:12;pointer-events:none;animation:facePop 1.7s ease-out forwards;filter:drop-shadow(0 2px 2px #0005)}
+.tok .face{font-size:20px}
+@keyframes facePop{0%{opacity:0;transform:translate(-50%,8px) scale(.4)}15%{opacity:1;transform:translate(-50%,0) scale(1.25)}30%{transform:translate(-50%,0) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-10px) scale(1)}}
+.pl .tag.sabt{background:#b5121a}
+.pl .tag.off{background:#2f7de1}
+.haggle{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:8px}
+.haggle button{flex:1 1 30%;min-height:44px;font:800 14px Nunito,sans-serif;border-radius:12px}
+.haggle .go{background:#16a34a;color:#fff}
+.twoRolls{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.rollOpt{display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 8px;border-radius:14px;border:3px solid #e6d7c3;background:#fffaf2;color:#2b1d12;min-height:120px}
+.rollOpt .dd{display:flex;gap:4px}.rollOpt .dd svg{width:34px;height:34px}
+.rollOpt b{font:800 15px/1.2 Nunito,sans-serif}.rollOpt small{font:700 12px/1.2 Nunito,sans-serif;color:#7a5a3a}
+.rollOpt.mine{border-color:#16a34a;background:#eafbe9}.rollOpt.other{opacity:.5}
+.sabCard{background:#fff1ee;border:2px solid #f0b8ae;border-radius:14px;padding:10px 12px;margin:8px 0;text-align:left;color:#2b1d12}
+.sabCard b{font:800 16px Nunito,sans-serif;color:#b5121a}.sabCard p{margin:4px 0 8px;font-size:14px}
+.sabCard .row{display:flex;gap:6px;flex-wrap:wrap}.sabCard button{min-height:44px;flex:1 1 40%;border-radius:12px;border:3px solid #ccc;font:800 14px Nunito,sans-serif}
+.sabCard .go{background:#b5121a;color:#fff;border-color:#b5121a;width:100%}
+#acts button.sab{background:#b5121a;color:#fff}
+#acts button.two{background:#fff6c9}
 </style>
 </head>
 <body>

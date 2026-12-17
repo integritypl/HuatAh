@@ -85,7 +85,7 @@ test('landing right on Payday pays double', () => {
 test('buy, set bonus, rent paid', () => {
   const s = H.newGame(cfg(2, 'human'), 2);
   s.own[1] = 0; s.own[3] = 0;
-  s.turn = 1; s.players[1].pos = 34;
+  s.turn = 1; s.players[1].pos = 34; s.players[1].item = 'taxman'; // holding a power-up, so Payday gives no Rent Shield
   const ev = H.roll(s, [1, 2]); // lands on 1 Jurong West
   const rent = H.SQ[1].rents[1];
   assert.ok(ev.some((e) => e.t === 'rent' && e.amt === rent));
@@ -443,4 +443,113 @@ test('wild events: en bloc, inheritance, circuit breaker and bubble all happen a
     }
   }
   for (const k of ['enbloc', 'inherit', 'cb', 'bubble']) assert.ok(kinds[k] > 0, k + ' ' + JSON.stringify(kinds));
+});
+
+test('1.3 counteroffer: paying the ask works, a lowball gets a final middle price', () => {
+  const s = H.newGame(cfg(2, 'human'), 11);
+  s.players[1].kind = 'bot'; s.botStyle = 'kiasu';
+  s.own[1] = 1;
+  const o = { from: 0, to: 1, give: [], get: [1], cashGive: 0, cashGet: 0 };
+  const r = H.botJudge(s, o);
+  assert.ok(!r.ok && r.ask > 0, 'bot names a price for a free grab');
+  const paid = H.withExtra(o, r.ask);
+  assert.strictEqual(paid.cashGive, r.ask);
+  assert.ok(H.tradeValid(s, paid));
+  // withExtra takes cash the player asked for off first
+  const w = H.withExtra({ from: 0, to: 1, give: [], get: [], cashGive: 0, cashGet: 300 }, 500);
+  assert.deepStrictEqual([w.cashGet, w.cashGive], [0, 200]);
+  assert.strictEqual(H.haggle(s, o, 1000, 1000).ok, true);
+  let finals = 0, oks = 0;
+  for (let i = 0; i < 200; i++) { s.seed = i + 1; const h = H.haggle(s, o, 1000, 100); if (h.ok) oks++; else { finals++; assert.ok(h.final && h.ask > 100 && h.ask <= 1000); } }
+  assert.strictEqual(oks, 0, 'a 10% offer never wins');
+  assert.ok(finals === 200);
+});
+
+test('1.3 pick 1 of 2 rolls: once per lap, lands on the chosen roll, refreshes at Payday', () => {
+  const s = H.newGame(cfg(2, 'human'), 12);
+  const ev = H.rollTwo(s);
+  assert.strictEqual(s.phase, 'choose');
+  const [a, b] = s.choice;
+  assert.ok(a[0] + a[1] !== b[0] + b[1], 'two different totals');
+  assert.strictEqual(s.players[0].pick2, false);
+  assert.ok(ev.some((e) => e.t === 'choice'));
+  H.chooseRoll(s, 1);
+  assert.strictEqual(s.players[0].pos, (b[0] + b[1]) % H.N);
+  assert.notStrictEqual(s.phase, 'choose');
+  // can't use it again this lap
+  if (s.phase === 'buy') H.decline(s); if (s.phase === 'gamble') H.gamble(s, false); if (s.phase === 'pick') H.pickAng(s, 0);
+  while (s.phase !== 'roll' || s.turn !== 0) { if (s.phase === 'end') H.endTurn(s); else if (s.phase === 'roll') { H.roll(s, [1, 2]); } else if (s.phase === 'buy') H.decline(s); else if (s.phase === 'gamble') H.gamble(s, false); else if (s.phase === 'pick') H.pickAng(s, 0); else if (s.phase === 'debt') H.payDebt(s); else break; }
+  s.again = false; s.players[0].jail = false;
+  assert.strictEqual(H.rollTwo(s).length, 0, 'used up this lap');
+  // passing Payday gives it back
+  s.players[0].pos = H.N - 2; s.players[0].item = 'taxman';
+  H.roll(s, [1, 2]);
+  assert.strictEqual(s.players[0].pick2, true);
+});
+
+test('1.3 sabotage: each card works, slipper blocks, max 2 held', () => {
+  const s = H.newGame(cfg(3, 'human'), 13);
+  const ev = [];
+  H.giveSab(s, 0, ev, 'mrt'); H.giveSab(s, 0, ev, 'complain'); H.giveSab(s, 0, ev, 'iras');
+  assert.deepStrictEqual(s.players[0].sabs, ['mrt', 'complain'], 'third card goes back');
+  // MRT breakdown: target's next roll is cancelled
+  H.useSab(s, 0, 1);
+  assert.ok(s.players[1].stall);
+  // Complain: no rent for target this round and next
+  H.useSab(s, 0, 2);
+  assert.strictEqual(s.players[2].rentOff, s.round + 1);
+  s.own[1] = 2; s.players[0].pos = H.N - 2; s.players[0].item = 'taxman';
+  const before = s.players[0].cash;
+  const e2 = H.roll(s, [1, 2]);
+  assert.ok(e2.some((e) => e.t === 'rentOff'));
+  assert.ok(!e2.some((e) => e.t === 'rent'));
+  assert.strictEqual(s.players[0].cash, before + H.PAYDAY);
+  // stalled player's roll is cancelled
+  if (s.phase === 'buy') H.decline(s);
+  H.endTurn(s);
+  assert.strictEqual(s.turn, 1);
+  const p1 = s.players[1].pos;
+  const e3 = H.roll(s);
+  assert.ok(e3.some((e) => e.t === 'stall'));
+  assert.strictEqual(s.players[1].pos, p1);
+  assert.strictEqual(s.phase, 'end');
+  assert.ok(!s.players[1].stall);
+  // IRAS hits the richest other player, capped
+  s.players[1].sabs = ['iras', 'father'];
+  s.players[0].cash = 30000; s.players[2].cash = 2000;
+  H.useSab(s, 0);
+  assert.strictEqual(s.players[0].cash, 30000 - 1500);
+  const c1 = s.players[1].cash;
+  H.useSab(s, 0);
+  assert.strictEqual(s.players[1].cash, c1 + 1000);
+  // Slipper blocks
+  s.players[1].sabs = ['mrt']; s.players[0].sabs = ['slipper'];
+  const e4 = H.useSab(s, 0, 0);
+  assert.ok(e4.some((e) => e.t === 'sab' && e.blocked));
+  assert.ok(!s.players[0].stall);
+  assert.deepStrictEqual(s.players[0].sabs, []);
+  assert.deepStrictEqual(s.players[1].sabs, []);
+  // slipper itself can't be played, and you can't target yourself
+  s.players[1].sabs = ['slipper', 'mrt'];
+  assert.strictEqual(H.useSab(s, 0).length, 0);
+  assert.strictEqual(H.useSab(s, 1, 1).length, 0);
+});
+
+test('1.3 bots use sabotage and the two-roll pick in real games', () => {
+  let sab = 0, two = 0, stall = 0, block = 0, games = 0;
+  for (let seed = 1; seed <= 120; seed++) {
+    const s = H.newGame(cfg(4, 'bot', 15), seed);
+    s.botStyle = 'kiasu';
+    let steps = 0;
+    while (s.phase !== 'over' && steps < 20000) {
+      const ev = s.phase === 'deal' ? H.answerProposal(s, false) : H.botStep(s);
+      ev.forEach((e) => { if (e.t === 'sab') { sab++; if (e.blocked) block++; } if (e.t === 'choice') two++; if (e.t === 'stall') stall++; });
+      steps++; invariants(s);
+    }
+    assert.strictEqual(s.phase, 'over');
+    games++;
+  }
+  assert.ok(sab / games > 0.5, 'sabotage played ' + sab);
+  assert.ok(two / games > 0.3, 'two-roll used ' + two);
+  assert.ok(stall > 0 && block > 0);
 });

@@ -14,6 +14,13 @@ Tick **Steady rent** on the setup screen for a 10- or 25-round game. Leave it of
 
 Each round ends with a bank payment to every player for their unmortgaged homes. The payment is based on list price, rounded to the nearest $10k per home. A single property earns 1%, a complete set earns 2%, one to four storeys earn 3–6%, and a tower earns 8%. Buildings of three storeys or more charge about 35% less landing rent. News and final-round multipliers affect landing rent only.
 
+### What's new in 1.3
+
+- **Haggle with bots:** when a bot names a price, pay it, offer less, or walk away. Offer less and the bot may take it, or come back with a final middle price.
+- **Pick 1 of 2 rolls:** once every lap, roll twice and choose where to land. It comes back each time you pass Payday.
+- **Sabotage cards:** from Payday, Kopi Talk and Ang Bao. Complain to MP (no rent for a round), MRT Breakdown (cancel a roll), Report to IRAS (tax the richest), Call Your Father ($1M bailout) and Mother's Slipper (blocks the next one played on you). Hold up to 2.
+- **Faces that react:** characters pop a face when they buy, pay big rent, collect, get sabotaged or someone goes bankrupt.
+
 ### What's new in 1.2
 
 - **BTO Ballot start** (on by default): everyone begins with 2 HDB homes in different estates, paid from their starting money, so trading starts in round 1.

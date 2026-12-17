@@ -59,6 +59,15 @@ var Huat = (() => {
     shield: { name: 'Rent Shield', text: 'Skip paying the next rent you owe. Works by itself.' },
     taxman: { name: 'Taxman Visit', text: 'The richest other player pays you up to $1M.' },
   };
+  // Sabotage cards: hold up to 2. Kopi Talk and Ang Bao can give you one.
+  const SABS = {
+    complain: { name: 'Complain to MP', short: 'MP', text: 'Pick a player. They collect no landing rent until the end of next round.', target: true },
+    mrt: { name: 'MRT Breakdown', short: 'MRT', text: 'Pick a player. Their next roll is cancelled. They can still trade and build.', target: true },
+    iras: { name: 'Report to IRAS', short: 'IRAS', text: 'The richest other player pays the bank 10% of their cash, up to $1.5M.', target: false },
+    father: { name: 'Call Your Father', short: 'Dad', text: 'Emergency bailout from Dad: collect $1M.', target: false },
+    slipper: { name: 'Mother\'s Slipper', short: 'Slipper', text: 'Blocks the next sabotage played on you. Works by itself.', target: false, passive: true },
+  };
+  const SAB_KEYS = Object.keys(SABS), SAB_MAX = 2, IRAS_CAP = 1500;
   const SHORTCUT = 3, TAXMAN = 1000;
   const PAYDAY = 2000, START_CASH = 15000, BAIL = 500;
   const RENT_MULT = [1, 2, 6, 18, 45, 65, 85]; // [base, full set, 1..4 storeys, tower]
@@ -81,6 +90,7 @@ var Huat = (() => {
   const ANG = [
     { text: 'Grandma\'s Chinese New Year ang bao is extra thick this year. Collect $500k.', act: ['cash', 500] },
     { text: 'GST Voucher credited to your account. Collect $300k.', act: ['cash', 300] },
+    { text: 'Ah Ma gives you a red packet with a sabotage card inside. Steady lah.', act: ['sab'] },
     { text: 'Struck 4D with your car plate number! Collect $1M.', act: ['cash', 1000], huat: true },
     { text: 'Your BTO ballot finally kena! Advance to Punggol.', act: ['goto', 9] },
     { text: 'Year-end bonus came early. Advance to Payday.', act: ['goto', 0] },
@@ -159,6 +169,9 @@ var Huat = (() => {
     { text: 'Replied-all "ok noted" to the whole ministry. Go to Tekong to hide.', act: ['tekong'] },
     { text: 'Your Ah Ma joined the family chat and voice-noted everyone at 5am. Pay $100k for earplugs.', act: ['cash', -100] },
     { text: 'Bought a $40 durian puff that went viral. It was mid. Pay $50k in regret.', act: ['cash', -50] },
+    { text: 'Your kopitiam kaki slips you a sabotage card. Use it wisely, or not.', act: ['sab'] },
+    { text: 'The auntie at the next table hears everything. She passes you a sabotage card.', act: ['sab'] },
+    { text: 'Uncle teaches you his old tricks. Take a sabotage card.', act: ['sab'] },
     // Lobang gambles: the player chooses. act: ['lobang', cost, prize, chance]
     { title: 'Uncle got lobang!', text: 'Your uncle says a new MRT station is CONFIRM coming to Yishun. Put in $1M? Half the time it pays $3M.', act: ['lobang', 1000, 3000, 0.5], yes: 'Trust Uncle', no: 'Don\'t play play', win: 'The MRT station really came! Uncle was right for once.', lose: 'Uncle was talking rubbish. The "MRT station" is a bus stop.' },
     { title: 'HuatCoin to the moon?', text: 'Your colleague swears his HuatCoin crypto will 10x. Put in $500k for a 1 in 3 chance at $2M?', act: ['lobang', 500, 2000, 0.34], yes: 'To the moon', no: 'Scam lah', win: 'HuatCoin mooned! Your colleague buys everyone kopi.', lose: 'HuatCoin rugged. Your colleague has gone silent in the group chat.' },
@@ -186,7 +199,7 @@ var Huat = (() => {
       seed: (seed == null ? (Date.now() ^ (Math.random() * 1e9)) : seed) | 0,
       players: cfg.players.map((p, i) => ({
         id: i, name: p.name, kind: p.kind, token: p.token, color: p.color,
-        cash: START_CASH, pos: 0, jail: false, jailTurns: 0, free: 0, out: false, doubles: 0,
+        cash: START_CASH, pos: 0, jail: false, jailTurns: 0, free: 0, out: false, doubles: 0, sabs: [], pick2: true,
       })),
       own: Array(N).fill(-1), lvl: Array(N).fill(0), mort: Array(N).fill(false),
       turn: 0, phase: 'roll', round: 1, maxRounds: cfg.maxRounds || 0, botStyle: cfg.botStyle || 'kiasu',
@@ -227,7 +240,7 @@ var Huat = (() => {
   }
 
   // ---------- Helpers ----------
-  function blankStat() { return { rentPaid: 0, rentGot: 0, bought: 0, doubles: 0, tekong: 0, ang: 0 }; }
+  function blankStat() { return { rentPaid: 0, rentGot: 0, bought: 0, doubles: 0, tekong: 0, ang: 0, sab: 0, sabbed: 0 }; }
   // 0 = leader ... 1 = last, by net worth among players still in
   function behind(s, p) {
     const alive = s.players.filter((o) => !o.out);
@@ -264,6 +277,109 @@ var Huat = (() => {
     ev.push({ t: 'useItem', p, item: it, name: ITEMS[it].name, to: tk, amt });
     if (amt > 0) { addCash(s, tk, -amt, 'Taxman Visit', ev); addCash(s, p, amt, 'Taxman Visit', ev); }
     return ev;
+  }
+  // ---------- Sabotage ----------
+  function giveSab(s, p, ev, key) {
+    const pl = s.players[p];
+    pl.sabs = pl.sabs || [];
+    if (pl.sabs.length >= SAB_MAX) { ev.push({ t: 'log', text: say(pl.name, 'hold') + ' 2 sabotage cards already, so this one goes back.' }); return; }
+    const k = key || SAB_KEYS[Math.floor(rng(s) * SAB_KEYS.length)];
+    pl.sabs.push(k);
+    ev.push({ t: 'sabGet', p, key: k, name: SABS[k].name, text: SABS[k].text });
+  }
+  function richestOther(s, p) {
+    let tk = -1, tv = -Infinity;
+    s.players.forEach((o) => { if (o.id !== p && !o.out) { const v = netWorth(s, o.id); if (v > tv) { tv = v; tk = o.id; } } });
+    return tk;
+  }
+  function canSab(s) { return (s.phase === 'roll' || s.phase === 'end') && !s.players[s.turn].out; }
+  function useSab(s, n, target) {
+    const ev = [];
+    const p = s.turn, pl = cur(s);
+    if (!canSab(s) || !pl.sabs || !pl.sabs[n]) return ev;
+    const key = pl.sabs[n], c = SABS[key];
+    if (c.passive) return ev;
+    let to = -1;
+    if (c.target) { to = target; if (to == null || to === p || !s.players[to] || s.players[to].out) return ev; }
+    if (key === 'iras') { to = richestOther(s, p); if (to < 0) return ev; }
+    pl.sabs.splice(n, 1);
+    stat(s, p).sab++;
+    if (to >= 0) {
+      const t = s.players[to];
+      const sl = (t.sabs || []).indexOf('slipper');
+      if (sl >= 0) {
+        t.sabs.splice(sl, 1);
+        ev.push({ t: 'sab', p, key, name: c.name, to, blocked: true, text: say(pl.name, 'play') + ' ' + c.name + ' on ' + obj(t.name) + ', but Mother\'s Slipper flies out and blocks it!' });
+        return ev;
+      }
+      stat(s, to).sabbed++;
+    }
+    if (key === 'complain') {
+      s.players[to].rentOff = s.round + 1;
+      ev.push({ t: 'sab', p, key, name: c.name, to, text: say(pl.name, 'complain') + ' to the MP about ' + s.players[to].name + '. No landing rent for them until the end of next round!' });
+    } else if (key === 'mrt') {
+      s.players[to].stall = true;
+      ev.push({ t: 'sab', p, key, name: c.name, to, text: 'MRT breakdown on ' + possessive(s.players[to].name) + ' line! Their next roll is cancelled.' });
+    } else if (key === 'iras') {
+      const amt = Math.min(IRAS_CAP, Math.round(s.players[to].cash * 0.1 / 10) * 10);
+      ev.push({ t: 'sab', p, key, name: c.name, to, amt, text: say(pl.name, 'report') + ' ' + s.players[to].name + ' to IRAS. Special tax: ' + fmt(amt) + '.' });
+      if (amt > 0) addCash(s, to, -amt, 'IRAS special tax', ev);
+    } else if (key === 'father') {
+      ev.push({ t: 'sab', p, key, name: c.name, amt: 1000, text: say(pl.name, 'call') + ' Dad. Dad sighs and transfers ' + fmt(1000) + '.' });
+      addCash(s, p, 1000, 'Dad', ev);
+    }
+    return ev;
+  }
+  function botSab(s, p) {
+    const pl = s.players[p];
+    if (!pl.sabs || !pl.sabs.length || s.sabTurn === s.turns) return [];
+    s.sabTurn = s.turns;
+    const lead = richestOther(s, p);
+    const ahead = lead >= 0 && netWorth(s, lead) > netWorth(s, p);
+    for (let n = 0; n < pl.sabs.length; n++) {
+      const k = pl.sabs[n];
+      if (k === 'father' && pl.cash < 3000) return useSab(s, n);
+      if (k === 'mrt' && lead >= 0) return useSab(s, n, lead);
+      if (!ahead) continue;
+      if (k === 'iras') return useSab(s, n, lead);
+      if (k === 'complain' && SQ.some((q) => s.own[q.i] === lead && q.type === 'prop' && (s.lvl[q.i] > 0 || groupOwned(s, q.group, lead)))) return useSab(s, n, lead);
+    }
+    return [];
+  }
+  // ---------- Pick 1 of 2 rolls (once per lap) ----------
+  function rollTwo(s) {
+    const ev = [];
+    const p = s.turn, pl = cur(s);
+    if (s.phase !== 'roll' || pl.jail || pl.stall || !pl.pick2 || s.again) return ev;
+    pl.pick2 = false;
+    const die = () => 1 + Math.floor(rng(s) * 6);
+    const a = [die(), die()];
+    let b = [die(), die()];
+    for (let t = 0; t < 6 && b[0] + b[1] === a[0] + a[1]; t++) b = [die(), die()];
+    s.choice = [a, b]; s.phase = 'choose';
+    ev.push({ t: 'choice', p, opts: [a, b] });
+    return ev;
+  }
+  function chooseRoll(s, k) {
+    if (s.phase !== 'choose' || !s.choice) return [];
+    const d = s.choice[k ? 1 : 0];
+    s.choice = null; s.phase = 'roll';
+    const ev = [{ t: 'chosen', p: s.turn, d }];
+    return ev.concat(roll(s, d));
+  }
+  // What landing after this roll would roughly cost (negative = good), for bots and the choice sheet.
+  function destOf(s, p, sum) { return (s.players[p].pos + sum + (s.turn === p ? (s.boost || 0) : 0)) % N; }
+  function destCost(s, p, sum) {
+    const i = destOf(s, p, sum), q = SQ[i], o = s.own[i];
+    if (BUYABLE(q)) {
+      if (o < 0) return s.players[p].cash >= q.price ? -400 : 0;
+      if (o === p || s.mort[i] || s.cb === s.round || s.players[o].rentOff >= s.round) return 0;
+      return landingRent(s, i, sum) * (finalRound(s) ? 2 : 1);
+    }
+    if (q.type === 'tax') return q.amount;
+    if (q.type === 'gotekong') return 800;
+    if (q.type === 'ang' || q.type === 'hawker') return -200;
+    return 0;
   }
   function stat(s, p) { if (!s.stats) s.stats = s.players.map(() => blankStat()); if (!s.stats[p]) s.stats[p] = blankStat(); return s.stats[p]; }
   const say = (name, verb, third = verb + 's') => name + ' ' + (name === 'You' ? verb : third);
@@ -459,7 +575,9 @@ var Huat = (() => {
       const amt = jackpot ? PAYDAY * 2 : PAYDAY;
       addCash(s, p, amt, 'Payday', ev);
       ev.push({ t: 'banner', text: jackpot ? 'Double Payday!' : 'Payday!', sub: jackpot ? 'Landed right on it: +' + fmt(amt) : '+' + fmt(amt), kind: 'huat', payday: true, jackpot });
+      if ((pl.sabs || []).length < SAB_MAX && rng(s) < 0.5) giveSab(s, p, ev); // Payday often comes with a sabotage card too
       giveItem(s, p, ev);
+      if (!pl.pick2) { pl.pick2 = true; ev.push({ t: 'log', text: say(pl.name, 'get') + ' a fresh Pick 1 of 2 rolls for this lap.' }); }
     }
   }
   function sendTekong(s, p, ev) {
@@ -481,6 +599,7 @@ var Huat = (() => {
       if (o === p) return;
       if (s.mort[q.i]) { ev.push({ t: 'log', text: q.name + ' is mortgaged. No rent.' }); return; }
       if (s.cb === s.round) { ev.push({ t: 'log', text: 'Circuit breaker: no rent this round. Phew!' }); return; }
+      if (s.players[o].rentOff >= s.round) { ev.push({ t: 'rentOff', p, to: o, i: q.i, text: possessive(s.players[o].name) + ' tenants complained to the MP. No rent here this round!' }); return; }
       const rent = landingRent(s, q.i, s.dice[0] + s.dice[1], mult);
       if (pl.item === 'shield' && rent > 0) {
         pl.item = null;
@@ -539,6 +658,7 @@ var Huat = (() => {
       return;
     }
     ev.push({ t: 'card', deck, idx, text: c.text, p });
+    if (k === 'sab') { d.push(idx); giveSab(s, p, ev); return; }
     if (k === 'free') { pl.free++; s.decks[deck + 'Out'].push(idx); ev.push({ t: 'log', text: say(pl.name, 'keep') + ' an exemption letter.' }); return; }
     d.push(idx); // back to bottom
     if (k === 'cash') {
@@ -635,6 +755,11 @@ var Huat = (() => {
     const ev = [];
     if (s.phase !== 'roll') return ev;
     const pl = cur(s);
+    if (pl.stall && !pl.jail) {
+      pl.stall = false; s.again = false; pl.doubles = 0; s.boost = 0; s.phase = 'end';
+      ev.push({ t: 'stall', p: s.turn, text: 'MRT breakdown! ' + say(pl.name, 'wait', 'waits') + ' at the platform. No move this turn.' });
+      return ev;
+    }
     const d = forced || [1 + Math.floor(rng(s) * 6), 1 + Math.floor(rng(s) * 6)];
     s.dice = d;
     const dbl = d[0] === d[1];
@@ -901,6 +1026,23 @@ var Huat = (() => {
     }
     return { ok, why, gain, ask };
   }
+  // Counteroffer: after a bot names its price, the player offers less. Chill bots meet you more often.
+  function haggle(s, o, ask, offer) {
+    const bot = s.players[o.to];
+    const need = ask * (s.botStyle === 'chill' ? 0.5 : 0.7);
+    if (offer >= ask) return { ok: true, why: 'Shiok, deal!' };
+    if (offer >= need && rng(s) < (s.botStyle === 'chill' ? 0.8 : 0.55)) return { ok: true, why: 'Aiya, ok lah. Deal!' };
+    const meet = Math.ceil((offer + ask) / 2 / 50) * 50;
+    if (meet >= ask) return { ok: false, final: true, ask, why: 'Cannot lah. ' + fmt(ask) + ' is my last price.' };
+    return { ok: false, final: true, ask: meet, why: 'Cannot lah. Meet in the middle: ' + fmt(meet) + ' more, final.' };
+  }
+  // Add extra money to the player's side of a deal: first ask for less, then pay more.
+  function withExtra(o, x) {
+    const n = Object.assign({}, o, { give: o.give.slice(), get: o.get.slice() });
+    const cut = Math.min(n.cashGet, x);
+    n.cashGet -= cut; n.cashGive += x - cut;
+    return n;
+  }
   // Bot proposes nothing (kept simple); human proposes to bots.
 
   // ---------- Bots ----------
@@ -948,10 +1090,18 @@ var Huat = (() => {
       // build before rolling
       const b = botBuildOnce(s, p);
       if (b.length) return b;
+      const sb = botSab(s, p);
+      if (sb.length) return sb;
       if (!pl.jail && (pl.item === 'taxman' || pl.item === 'shortcut')) return useItem(s);
+      if (!pl.jail && !pl.stall && pl.pick2 && !s.again) {
+        let danger = 0;
+        for (let k = 2; k <= 12; k++) danger = Math.max(danger, destCost(s, p, k));
+        if (danger >= 1200) return rollTwo(s);
+      }
       return roll(s);
     }
     if (s.phase === 'pick') return pickAng(s, Math.floor(rng(s) * 3));
+    if (s.phase === 'choose') { const c = s.choice; return chooseRoll(s, destCost(s, p, c[1][0] + c[1][1]) < destCost(s, p, c[0][0] + c[0][1]) ? 1 : 0); }
     if (s.phase === 'gamble') return gamble(s, !!s.gamble && pl.cash - s.gamble.cost >= reserve(s, p) * (s.botStyle === 'chill' ? 1 : 0.5));
     if (s.phase === 'buy') {
       const i = pl.pos;
@@ -1043,7 +1193,7 @@ var Huat = (() => {
   }
 
   return {
-    SQ, N, GROUPS, NEWS_ROUNDS, timeLeft, gamble, wild, GROUP_SQ, MRT_COLORS, ANG, KOPI, NEWS, TEKONG, HAWKER, GOTEKONG, ANG_POOL, pickAng, ITEMS, useItem, giveItem, behind, finalRound, PAYDAY, START_CASH, BAIL, LEVEL_NAMES, MRT_RENT,
+    SQ, N, GROUPS, NEWS_ROUNDS, timeLeft, gamble, wild, SABS, SAB_MAX, giveSab, useSab, canSab, rollTwo, chooseRoll, destCost, destOf, haggle, withExtra, GROUP_SQ, MRT_COLORS, ANG, KOPI, NEWS, TEKONG, HAWKER, GOTEKONG, ANG_POOL, pickAng, ITEMS, useItem, giveItem, behind, finalRound, PAYDAY, START_CASH, BAIL, LEVEL_NAMES, MRT_RENT,
     newGame, answerProposal, roll, buy, decline, endTurn, build, sell, mortgage, unmortgage, jailPay, jailCard, payDebt, giveUp, autoRaise,
     applyTrade, tradeValid, botJudge, botStep, rentFor, canBuild, canSell, canMortgage, canUnmortgage, mortValue, unmortCost,
     setPlan, buildSet, landingRent, deedRent, income, lease, say, netWorth, liquidValue, groupOwned, fmt, BUYABLE, alive, finish,

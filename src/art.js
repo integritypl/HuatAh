@@ -65,5 +65,17 @@ var Art = (() => {
   }
   const DIE_PIPS = { 1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]], 5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]] };
   const die = (n) => svg(`<defs><linearGradient id="dg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f1e6cc"/></linearGradient></defs><rect x="1.5" y="3" width="37" height="36" rx="9" fill="#c9b48a"/><rect x="1.5" y="1" width="37" height="35" rx="9" fill="url(#dg)" stroke="#d9c9a3" stroke-width="1.5"/>${DIE_PIPS[n].map(([c, r]) => `<circle cx="${10 + c * 10}" cy="${9 + r * 9}" r="3.8" fill="${n === 1 || n === 4 ? '#c8102e' : '#2a1a12'}"/>`).join('')}`);
-  return { TOKENS, token, sqIcon, skyline, die, ICON, svg };
+  // The same footprint rises from a single slab to a gold-crowned tower.
+  function building(level, color) {
+    const roof = 34 - level * 6, top = level === 5;
+    const windows = Array.from({length: level}, (_, floor) =>
+      `<path d="M10 ${31 - floor * 6}h4m2 0h4m2 0h4" stroke="${top ? '#fff6b1' : '#fff'}" stroke-width="3"/>`).join('');
+    return svg(`<ellipse cx="20" cy="36" rx="18" ry="3" fill="#77381d" opacity=".2"/>
+      <path d="M7 ${roof}h22V35H7z" fill="#374761" />
+      <path d="M29 ${roof}l5 3v${level * 6 - 1}l-5 -2z" fill="${color}"/>
+      ${windows}<path d="M5 ${roof}h26" stroke="${top ? '#ffb900' : color}" stroke-width="3"/>
+      ${top ? '<path d="M11 4V0l5 2 3-2 3 2 5-2v4z" fill="#ffb900"/>' : ''}
+      <path d="M4 35H36" stroke="#374761" stroke-width="2" stroke-linecap="round"/>`);
+  }
+  return { TOKENS, building, token, sqIcon, skyline, die, ICON, svg };
 })();

@@ -201,11 +201,11 @@ test('bot offers a set-completing deal to a human, who can accept', () => {
   assert.strictEqual(s.phase, 'roll');
 });
 
-test('breaking news fires every 3 rounds, changes rent for one round, then ends', () => {
-  let seen = 0, boosted = 0, cleared = 0;
+test('breaking news is rumoured a round ahead, fires every 3 rounds and lasts 3 rounds', () => {
+  let seen = 0, boosted = 0, cleared = 0, rumourTrue = 0;
   for (let seed = 1; seed <= 40; seed++) {
     const s = H.newGame(cfg(3, 'bot', 12), seed);
-    let guard = 0, newsRounds = [];
+    let guard = 0, newsRounds = [], rumoured = null;
     while (s.phase !== 'over' && guard++ < 4000) {
       const ev = H.botStep(s);
       for (const e of ev) {
@@ -224,7 +224,9 @@ test('breaking news fires every 3 rounds, changes rent for one round, then ends'
             boosted++;
           }
         }
-        if (e.t === 'newsEnd') { cleared++; assert.strictEqual(s.news, null); }
+        if (e.t === 'rumour') { rumoured = e.idx; assert.strictEqual(s.round % 3, 2); }
+        if (e.t === 'news' && rumoured != null) { assert.strictEqual(e.idx, rumoured, 'rumour comes true'); rumoured = null; rumourTrue++; }
+        if (e.t === 'newsEnd') { cleared++; assert.ok(s.news === null || s.news.until === s.round + H.NEWS_ROUNDS); }
       }
     }
     assert.strictEqual(new Set(newsRounds).size, newsRounds.length, 'one headline per round at most');
@@ -232,6 +234,7 @@ test('breaking news fires every 3 rounds, changes rent for one round, then ends'
   }
   assert.ok(seen > 40, 'news seen ' + seen);
   assert.ok(boosted > 5 && cleared > 5, 'boosted ' + boosted + ' cleared ' + cleared);
+  assert.ok(rumourTrue > 20, 'rumours ' + rumourTrue);
 });
 
 test('completing a set or all MRT lines fires an Estate Boss event', () => {
@@ -370,4 +373,74 @@ test('district build catches up uneven lots atomically and respects mortgages an
   H.buildSet(s,'B');
   assert.equal(s.players[0].cash, 0);
   assert.deepEqual(H.GROUP_SQ.B.map(i => s.lvl[i]), [1,1,1]);
+});
+
+test('BTO Ballot gives everyone 2 homes in different districts, same net worth, no full sets', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    for (const n of [2, 3, 4]) {
+      const s = H.newGame(Object.assign(cfg(n, 'bot', 10), { ballot: true }), seed);
+      assert.strictEqual(s.ballot.length, n);
+      const nw = s.players.map((p, k) => H.netWorth(s, k));
+      s.ballot.forEach((pair, k) => {
+        assert.strictEqual(pair.length, 2);
+        assert.notStrictEqual(H.SQ[pair[0]].group, H.SQ[pair[1]].group);
+        pair.forEach((i) => assert.strictEqual(s.own[i], k));
+        assert.strictEqual(s.players[k].cash, H.START_CASH - H.SQ[pair[0]].price - H.SQ[pair[1]].price);
+      });
+      nw.forEach((v) => assert.strictEqual(v, nw[0], 'equal net worth'));
+      for (const g of Object.keys(H.GROUP_SQ)) s.players.forEach((p, k) => assert.ok(!H.groupOwned(s, g, k), 'no set at start'));
+      invariants(s);
+    }
+  }
+  const off = H.newGame(cfg(3, 'bot', 10), 5);
+  assert.ok(!off.ballot && off.players.every((p) => p.cash === H.START_CASH));
+});
+
+test('bots value sets less as the game runs out', () => {
+  const s = H.newGame(cfg(3, 'bot', 10), 1);
+  s.round = 1; const early = H.timeLeft(s);
+  s.round = 10; const late = H.timeLeft(s);
+  assert.ok(early > late && late === 0);
+  s.maxRounds = 0; assert.strictEqual(H.timeLeft(s), 1);
+});
+
+test('lobang gamble: yes pays cost and maybe prize, no changes nothing, bots decide', () => {
+  let wins = 0, losses = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const s = H.newGame(cfg(2, 'human', 0), seed);
+    const idx = H.KOPI.findIndex((c) => c.act && c.act[0] === 'lobang');
+    const [, cost, prize, chance] = H.KOPI[idx].act;
+    s.phase = 'gamble'; s.gamble = { p: 0, idx, cost, prize, chance };
+    const before = s.players[0].cash;
+    if (seed % 2) {
+      H.gamble(s, false);
+      assert.strictEqual(s.players[0].cash, before);
+    } else {
+      const ev = H.gamble(s, true);
+      const r = ev.find((e) => e.t === 'gambleResult');
+      assert.ok(r && r.yes);
+      assert.strictEqual(s.players[0].cash, before - cost + (r.won ? prize : 0));
+      r.won ? wins++ : losses++;
+    }
+    assert.strictEqual(s.phase, 'end'); assert.strictEqual(s.gamble, null);
+  }
+  assert.ok(wins > 10 && losses > 10, wins + '/' + losses);
+});
+
+test('wild events: en bloc, inheritance, circuit breaker and bubble all happen and keep the game sound', () => {
+  const kinds = {};
+  for (let seed = 1; seed <= 300; seed++) {
+    const s = H.newGame(Object.assign(cfg(3, 'bot', 25), { ballot: true }), seed);
+    let guard = 0;
+    while (s.phase !== 'over' && guard++ < 6000) {
+      const ev = H.botStep(s);
+      for (const e of ev) {
+        if (e.t === 'wild') kinds[e.kind] = (kinds[e.kind] || 0) + 1;
+        if (e.t === 'wild' && e.kind === 'cb') assert.strictEqual(s.cb, s.round);
+        if (e.t === 'rent' && s.cb === s.round) assert.fail('rent charged during circuit breaker');
+      }
+      invariants(s);
+    }
+  }
+  for (const k of ['enbloc', 'inherit', 'cb', 'bubble']) assert.ok(kinds[k] > 0, k + ' ' + JSON.stringify(kinds));
 });

@@ -109,26 +109,26 @@ var Huat = (() => {
 
   // Market news: a headline every 3 rounds. g = groups hit, m = rent multiplier for one round, cash = paid to everyone.
   const NEWS = [
-    { head: 'Leather Jacket Uncle opens AI chip HQ at one-north', text: '"The more you buy, the more you save!" Downtown condo rents x2 this round.', g: ['F'], m: 2, jacket: true },
+    { head: 'Leather Jacket Uncle opens AI chip HQ at one-north', text: '"The more you buy, the more you save!" Downtown condo rents x2 for 3 rounds.', g: ['F'], m: 2, jacket: true },
     { head: 'Leather Jacket Uncle spotted at Lau Pa Sat', text: 'He buys satay for the whole hawker centre. Everyone collects $200k.', cash: 200, jacket: true },
     { head: 'Leather Jacket Uncle buys every GPU in Sim Lim Square', text: 'Your old gaming PC is suddenly worth more than your car. Everyone collects $300k.', cash: 300, jacket: true },
-    { head: 'Leather Jacket Uncle says "BTO is the new GPU"', text: 'Everyone rushes to ballot. BTO rents x2 this round.', g: ['A', 'B'], m: 2, jacket: true },
-    { head: 'Tengah BTO launch 12 times oversubscribed', text: 'Young couples queue in 3 lines. BTO rents x2 this round.', g: ['A', 'B'], m: 2 },
-    { head: 'Cooling measures! ABSD up again', text: 'Condo buyers wah lau. Condo rents halved this round.', g: ['E', 'F'], m: 0.5 },
-    { head: 'Toa Payoh flat sells for $1.6M, new record', text: 'Uncle refuses to sell for less. Resale rents x2 this round.', g: ['C', 'D'], m: 2 },
-    { head: 'Mystery buyer pays $88M for a GCB', text: 'Rumour says it is a crypto bro. Landed rents x2 this round.', g: ['G'], m: 2 },
-    { head: 'Crypto winter hits the landed estates', text: 'Lambo owners fire-sale their bungalows. Landed rents halved this round.', g: ['G'], m: 0.5 },
+    { head: 'Leather Jacket Uncle says "BTO is the new GPU"', text: 'Everyone rushes to ballot. BTO rents x2 for 3 rounds.', g: ['A', 'B'], m: 2, jacket: true },
+    { head: 'Tengah BTO launch 12 times oversubscribed', text: 'Young couples queue in 3 lines. BTO rents x2 for 3 rounds.', g: ['A', 'B'], m: 2 },
+    { head: 'Cooling measures! ABSD up again', text: 'Condo buyers wah lau. Condo rents halved for 3 rounds.', g: ['E', 'F'], m: 0.5 },
+    { head: 'Toa Payoh flat sells for $1.6M, new record', text: 'Uncle refuses to sell for less. Resale rents x2 for 3 rounds.', g: ['C', 'D'], m: 2 },
+    { head: 'Mystery buyer pays $88M for a GCB', text: 'Rumour says it is a crypto bro. Landed rents x2 for 3 rounds.', g: ['G'], m: 2 },
+    { head: 'Crypto winter hits the landed estates', text: 'Lambo owners fire-sale their bungalows. Landed rents halved for 3 rounds.', g: ['G'], m: 0.5 },
     { head: 'Mortgage rates go up again', text: 'Everyone pays the bank $200k. Bank says thank you.', cash: -200 },
     { head: 'Haze season is back', text: 'Everyone stays home and orders bubble tea delivery. Everyone pays $100k.', cash: -100 },
     { head: 'National Day Rally gives bigger CPF grant', text: 'PM says "steady lah". Everyone collects $300k.', cash: 300 },
     { head: 'Ah Gong strikes 4D jackpot', text: 'Whole family gets ang bao. Everyone collects $250k.', cash: 250 },
-    { head: 'Resale prices crash after AI replaces all property agents', text: 'Resale rents halved this round.', g: ['C', 'D'], m: 0.5 },
-    { head: 'Leather Jacket Uncle signs a fan\'s HDB letterbox', text: 'Queue at the void deck goes round 3 blocks. Resale rents x2 this round.', g: ['C', 'D'], m: 2, jacket: true },
+    { head: 'Resale prices crash after AI replaces all property agents', text: 'Resale rents halved for 3 rounds.', g: ['C', 'D'], m: 0.5 },
+    { head: 'Leather Jacket Uncle signs a fan\'s HDB letterbox', text: 'Queue at the void deck goes round 3 blocks. Resale rents x2 for 3 rounds.', g: ['C', 'D'], m: 2, jacket: true },
     { head: 'Leather Jacket Uncle\'s keynote runs 3 hours overtime', text: 'Everyone takes MC to watch. Everyone pays $150k in lost OT.', cash: -150, jacket: true },
-    { head: 'Netizens discover the Toa Payoh dragon playground is "vintage"', text: 'Mature estate fever! Resale rents x2 this round.', g: ['C'], m: 2 },
+    { head: 'Netizens discover the Toa Payoh dragon playground is "vintage"', text: 'Mature estate fever! Resale rents x2 for 3 rounds.', g: ['C'], m: 2 },
     { head: 'Durian prices crash, uncles celebrate', text: 'Everyone saves on Mao Shan Wang. Everyone collects $150k.', cash: 150 },
-    { head: 'Property agent posts "rare unit, must view" for the 47th time', text: 'Nobody believes him. Condo rents halved this round.', g: ['E', 'F'], m: 0.5 },
-    { head: 'Orchard Road named "most atas street in Asia"', text: 'Tourists everywhere. City fringe condo rents x2 this round.', g: ['E'], m: 2 },
+    { head: 'Property agent posts "rare unit, must view" for the 47th time', text: 'Nobody believes him. Condo rents halved for 3 rounds.', g: ['E', 'F'], m: 0.5 },
+    { head: 'Orchard Road named "most atas street in Asia"', text: 'Tourists everywhere. City fringe condo rents x2 for 3 rounds.', g: ['E'], m: 2 },
   ];
   const KOPI = [
     { text: 'Uncle at the kopitiam says Orchard is the place. Advance to Orchard Road.', act: ['goto', 32] },
@@ -159,7 +159,14 @@ var Huat = (() => {
     { text: 'Replied-all "ok noted" to the whole ministry. Go to Tekong to hide.', act: ['tekong'] },
     { text: 'Your Ah Ma joined the family chat and voice-noted everyone at 5am. Pay $100k for earplugs.', act: ['cash', -100] },
     { text: 'Bought a $40 durian puff that went viral. It was mid. Pay $50k in regret.', act: ['cash', -50] },
+    // Lobang gambles: the player chooses. act: ['lobang', cost, prize, chance]
+    { title: 'Uncle got lobang!', text: 'Your uncle says a new MRT station is CONFIRM coming to Yishun. Put in $1M? Half the time it pays $3M.', act: ['lobang', 1000, 3000, 0.5], yes: 'Trust Uncle', no: 'Don\'t play play', win: 'The MRT station really came! Uncle was right for once.', lose: 'Uncle was talking rubbish. The "MRT station" is a bus stop.' },
+    { title: 'HuatCoin to the moon?', text: 'Your colleague swears his HuatCoin crypto will 10x. Put in $500k for a 1 in 3 chance at $2M?', act: ['lobang', 500, 2000, 0.34], yes: 'To the moon', no: 'Scam lah', win: 'HuatCoin mooned! Your colleague buys everyone kopi.', lose: 'HuatCoin rugged. Your colleague has gone silent in the group chat.' },
+    { title: 'Auntie dreamt a 4D number', text: 'Auntie dreamt of a number last night. Buy $200k of 4D tickets for a 1 in 4 chance at $1.5M?', act: ['lobang', 200, 1500, 0.25], yes: 'Buy big', no: 'Skip', win: 'It came out first prize! Auntie\'s dreams are legit.', lose: 'Not even consolation. Auntie says she dreamt the wrong number.' },
+    { title: 'Bubble tea partner wanted', text: 'Your friend is opening bubble tea shop number 47 in Tampines. Put in $800k? Half the time it pays $2M.', act: ['lobang', 800, 2000, 0.5], yes: 'Partner up', no: 'Pass', win: 'Queue round the block! Your share pays out big.', lose: 'Shop number 48 opened next door with 1-for-1. Closed in 3 months.' },
   ];
+  // Once-in-a-blue-moon events, rolled at the start of a round.
+  const WILD_CHANCE = 0.07;
 
   // ---------- RNG ----------
   function rng(s) { // mulberry32
@@ -191,7 +198,32 @@ var Huat = (() => {
     s.news = null;
     s.stats = s.players.map(() => blankStat());
     s.decks.angOut = []; s.decks.kopiOut = []; // held exemption cards (not in deck)
+    if (cfg.ballot) ballot(s);
     return s;
+  }
+  // BTO Ballot start: each player gets 2 HDB-tier homes from different estates, paid
+  // from starting cash, so everyone starts with the same net worth and something to trade.
+  const BALLOT_GROUPS = ['A', 'B', 'C', 'D'];
+  function ballot(s) {
+    const pool = SQ.filter((q) => q.type === 'prop' && BALLOT_GROUPS.includes(q.group)).map((q) => q.i);
+    for (let tries = 0; tries < 200; tries++) {
+      const order = shuffle(s, pool.length).map((k) => pool[k]);
+      const used = new Set(), picks = [];
+      let ok = true;
+      for (let p = 0; p < s.players.length && ok; p++) {
+        const mine = [];
+        for (const i of order) {
+          if (used.has(i) || mine.some((j) => SQ[j].group === SQ[i].group)) continue;
+          mine.push(i); if (mine.length === 2) break;
+        }
+        if (mine.length < 2) ok = false;
+        mine.forEach((i) => used.add(i)); picks.push(mine);
+      }
+      if (!ok) continue;
+      picks.forEach((mine, p) => mine.forEach((i) => { s.own[i] = p; s.players[p].cash -= SQ[i].price; }));
+      s.ballot = picks;
+      return;
+    }
   }
 
   // ---------- Helpers ----------
@@ -236,6 +268,8 @@ var Huat = (() => {
   function stat(s, p) { if (!s.stats) s.stats = s.players.map(() => blankStat()); if (!s.stats[p]) s.stats[p] = blankStat(); return s.stats[p]; }
   const say = (name, verb, third = verb + 's') => name + ' ' + (name === 'You' ? verb : third);
   const cur = (s) => s.players[s.turn];
+  const obj = (n) => (n === 'You' ? 'you' : n);
+  const possessive = (n) => (n === 'You' ? 'your' : n + (/s$/i.test(n) ? "'" : "'s"));
   const fmt = (k) => {
     const neg = k < 0; k = Math.abs(k);
     const t = k >= 1000 ? '$' + (Math.round(k / 10) / 100).toString() + 'M' : '$' + k + 'k';
@@ -245,11 +279,23 @@ var Huat = (() => {
   const groupOwned = (s, g, p) => GROUP_SQ[g].every((i) => s.own[i] === p);
   const countType = (s, p, type) => SQ.filter((q) => q.type === type && s.own[q.i] === p).length;
   const newsMult = (s, g) => (s.news && s.news.g && s.news.g.includes(g) ? s.news.m : 1);
-  function drawNews(s, ev) {
+  const NEWS_ROUNDS = 3; // a headline's rent change lasts until the next headline
+  function nextNews(s) {
     if (!s.decks.news || !s.decks.news.length) s.decks.news = shuffle(s, NEWS.length);
-    const idx = s.decks.news.shift();
+    return s.decks.news.shift();
+  }
+  // The round before a headline, the kopitiam hears a rumour of it, so players can plan.
+  function rumour(s, ev) {
+    if (s.rumour != null) return;
+    s.rumour = nextNews(s);
+    const n = NEWS[s.rumour];
+    ev.push({ t: 'rumour', idx: s.rumour, head: n.head, text: n.text, jacket: !!n.jacket });
+  }
+  function drawNews(s, ev) {
+    const idx = s.rumour != null ? s.rumour : nextNews(s);
+    s.rumour = null;
     const n = NEWS[idx];
-    s.news = n.g ? { idx, g: n.g, m: n.m, until: s.round + 1 } : null;
+    s.news = n.g ? { idx, g: n.g, m: n.m, until: s.round + NEWS_ROUNDS } : null;
     ev.push({ t: 'news', idx, head: n.head, text: n.text, jacket: !!n.jacket, good: n.m ? n.m > 1 : n.cash > 0 });
     if (n.cash) {
       s.players.forEach((o, k) => {
@@ -434,6 +480,7 @@ var Huat = (() => {
       if (o < 0) { s.phase = 'buy'; ev.push({ t: 'offer', p, i: q.i }); return; }
       if (o === p) return;
       if (s.mort[q.i]) { ev.push({ t: 'log', text: q.name + ' is mortgaged. No rent.' }); return; }
+      if (s.cb === s.round) { ev.push({ t: 'log', text: 'Circuit breaker: no rent this round. Phew!' }); return; }
       const rent = landingRent(s, q.i, s.dice[0] + s.dice[1], mult);
       if (pl.item === 'shield' && rent > 0) {
         pl.item = null;
@@ -482,8 +529,16 @@ var Huat = (() => {
     const c = list[idx];
     const p = s.turn, pl = cur(s);
     s.lastCard = { deck, idx };
-    ev.push({ t: 'card', deck, idx, text: c.text, p });
     const [k, a, b] = c.act;
+    if (k === 'lobang') {
+      d.push(idx);
+      if (pl.cash < a) { ev.push({ t: 'card', deck, idx, text: c.text + ' But you don\'t have the cash, so you skip it.', p }); return; }
+      s.gamble = { p, idx, cost: a, prize: b, chance: c.act[3] };
+      s.phase = 'gamble';
+      ev.push({ t: 'gamble', p, idx, title: c.title, text: c.text, yes: c.yes, no: c.no });
+      return;
+    }
+    ev.push({ t: 'card', deck, idx, text: c.text, p });
     if (k === 'free') { pl.free++; s.decks[deck + 'Out'].push(idx); ev.push({ t: 'log', text: say(pl.name, 'keep') + ' an exemption letter.' }); return; }
     d.push(idx); // back to bottom
     if (k === 'cash') {
@@ -517,6 +572,62 @@ var Huat = (() => {
       SQ.forEach((q) => { if (s.own[q.i] === p && s.lvl[q.i]) tot += s.lvl[q.i] === 5 ? b : a * s.lvl[q.i]; });
       if (tot) charge(s, p, tot, -1, 'Cooling measures', ev); else ev.push({ t: 'log', text: 'No storeys, no cooling tax. Steady!' });
     }
+  }
+
+  // Player answers a lobang: true = put the money in.
+  function gamble(s, yes) {
+    const ev = [];
+    if (s.phase !== 'gamble' || !s.gamble) return ev;
+    const g = s.gamble, c = KOPI[g.idx], pl = s.players[g.p];
+    s.gamble = null; s.phase = 'end';
+    if (!yes || pl.cash < g.cost) { ev.push({ t: 'gambleResult', p: g.p, yes: false, text: say(pl.name, 'play') + ' safe.' }); return ev; }
+    const won = rng(s) < g.chance;
+    addCash(s, g.p, -g.cost, 'Lobang', ev);
+    ev.push({ t: 'gambleResult', p: g.p, yes: true, won, cost: g.cost, prize: g.prize, text: won ? c.win : c.lose });
+    if (won) { addCash(s, g.p, g.prize, 'Lobang', ev); stat(s, g.p).lobang = (stat(s, g.p).lobang || 0) + g.prize - g.cost; }
+    else stat(s, g.p).lobang = (stat(s, g.p).lobang || 0) - g.cost;
+    return ev;
+  }
+  // Rare events. Each returns false when it can't happen now, so another is tried.
+  function wild(s, ev) {
+    const alive = s.players.map((o, k) => k).filter((k) => !s.players[k].out);
+    const pick = (a) => a[Math.floor(rng(s) * a.length)];
+    const kinds = shuffle(s, 4);
+    for (const k of kinds) {
+      if (k === 0) { // en bloc: developer buys a plain home at 3x
+        const opts = SQ.filter((q) => q.type === 'prop' && s.own[q.i] >= 0 && !s.players[s.own[q.i]].out && !s.lvl[q.i] && !s.mort[q.i] && !groupOwned(s, q.group, s.own[q.i]));
+        if (!opts.length) continue;
+        const q = pick(opts), o = s.own[q.i], pay = q.price * 3;
+        s.own[q.i] = -1;
+        ev.push({ t: 'wild', kind: 'enbloc', p: o, i: q.i, head: 'En bloc jackpot!', text: 'A developer buys ' + possessive(s.players[o].name) + ' ' + q.name + ' home for 3 times the price: ' + fmt(pay) + '! It goes back on the market.' });
+        addCash(s, o, pay, 'En bloc', ev);
+        return true;
+      }
+      if (k === 1) { // inheritance: furthest behind gets a free home
+        const opts = SQ.filter((q) => q.type === 'prop' && s.own[q.i] < 0 && q.price <= 2600);
+        if (!opts.length || alive.length < 2) continue;
+        let lo = alive[0];
+        alive.forEach((p) => { if (netWorth(s, p) < netWorth(s, lo)) lo = p; });
+        const q = pick(opts);
+        s.own[q.i] = lo;
+        ev.push({ t: 'wild', kind: 'inherit', p: lo, i: q.i, head: 'Ah Gong\'s inheritance!', text: 'Ah Gong left ' + obj(s.players[lo].name) + ' a home in ' + q.name + ' in his will. Free!' });
+        const g = SQ[q.i].group;
+        if (groupOwned(s, g, lo)) ev.push({ t: 'set', p: lo, g });
+        return true;
+      }
+      if (k === 2) { // circuit breaker: no landing rent this round
+        s.cb = s.round;
+        ev.push({ t: 'wild', kind: 'cb', head: 'Circuit breaker!', text: 'Everyone stays home. No one pays landing rent this whole round.' });
+        return true;
+      }
+      // property bubble: everyone gets 10% of what their homes cost
+      const pay = alive.map((p) => Math.round(SQ.reduce((v, q) => v + (s.own[q.i] === p && q.type === 'prop' ? q.price : 0), 0) / 100) * 10);
+      if (!pay.some((x) => x > 0)) continue;
+      ev.push({ t: 'wild', kind: 'bubble', head: 'Property bubble!', text: 'Prices go crazy. Every owner cashes in 10% of what their homes cost.' });
+      alive.forEach((p, n) => { if (pay[n]) addCash(s, p, pay[n], 'Property bubble', ev); });
+      return true;
+    }
+    return false;
   }
 
   // ---------- Actions ----------
@@ -626,6 +737,8 @@ var Huat = (() => {
     if (s.news && s.round >= s.news.until) { s.news = null; ev.push({ t: 'newsEnd' }); }
     if (n === firstAlive(s) && finalRound(s) && !s.finalShown) { s.finalShown = true; ev.push({ t: 'finalRound' }); }
     if (n === firstAlive(s) && s.round > 1 && s.round % 3 === 0 && s.lastNewsRound !== s.round) { s.lastNewsRound = s.round; drawNews(s, ev); }
+    else if (n === firstAlive(s) && s.round % 3 === 2 && (!s.maxRounds || s.round < s.maxRounds)) rumour(s, ev);
+    if (n === firstAlive(s) && s.round > 2 && !finalRound(s) && s.lastWild !== s.round && rng(s) < WILD_CHANCE) { s.lastWild = s.round; wild(s, ev); }
     ev.push({ t: 'turn', p: n });
     return ev;
   }
@@ -738,6 +851,13 @@ var Huat = (() => {
     });
     return ev;
   }
+  // 1 = plenty of game left, falls towards 0 as the last round nears, so a set bought
+  // late is not worth a big premium (there is no time to earn the rent back).
+  function timeLeft(s) {
+    if (!s.maxRounds) return 1;
+    const left = s.maxRounds - s.round + 1;
+    return Math.max(0, Math.min(1, (left - 1) / 12));
+  }
   // how much player p values square i (for bots)
   function sqValue(s, p, i, gain) {
     const q = SQ[i];
@@ -746,9 +866,10 @@ var Huat = (() => {
       const g = GROUP_SQ[q.group];
       const mine = g.filter((j) => s.own[j] === p && j !== i).length;
       const others = g.filter((j) => s.own[j] >= 0 && s.own[j] !== p && j !== i);
-      if (gain && mine === g.length - 1) v *= 2.6; // would complete my set
-      else if (gain && mine > 0) v *= 1.3;
-      if (!gain && mine === g.length - 1) v *= 2.6; // losing it breaks my set
+      const f = timeLeft(s), setX = 1 + 1.6 * f;
+      if (gain && mine === g.length - 1) v *= setX; // would complete my set
+      else if (gain && mine > 0) v *= 1 + 0.3 * f;
+      if (!gain && mine === g.length - 1) v *= setX; // losing it breaks my set
       if (others.length) v *= 0.9;
     }
     if (q.type === 'mrt') v *= 1 + 0.25 * countType(s, p, 'mrt');
@@ -767,13 +888,18 @@ var Huat = (() => {
     o.give.forEach((i) => (gain += sqValue(s, b, i, true)));
     o.get.forEach((i) => (gain -= sqValue(s, b, i, false)));
     // giving away a set-completing card to the human needs a premium
-    if (o.get.length && completesFor(s, o.get, o.from)) gain -= 1500;
+    if (o.get.length && completesFor(s, o.get, o.from)) gain -= Math.round(1500 * timeLeft(s));
     const ok = gain >= 200;
-    let why;
+    let why, ask = 0;
     if (ok) why = 'Ok lah, deal!';
-    else if (gain > -800) why = 'Aiyo, a bit more can?';
-    else why = 'Walao, you think I blur ah? No deal.';
-    return { ok, why, gain };
+    else {
+      ask = Math.ceil((200 - gain) / 50) * 50;
+      const room = s.players[o.from].cash - o.cashGive + o.cashGet;
+      if (ask <= Math.max(1500, SQ.reduce((v, q) => v + (o.get.includes(q.i) ? q.price : 0), 0)) && ask <= room) why = 'You think I yesterday born ah? Add ' + fmt(ask) + ' more and we got deal.';
+      else if (gain > -800) why = 'Aiyo, a bit more can?';
+      else why = 'Walao, you think I blur ah? No deal.';
+    }
+    return { ok, why, gain, ask };
   }
   // Bot proposes nothing (kept simple); human proposes to bots.
 
@@ -826,6 +952,7 @@ var Huat = (() => {
       return roll(s);
     }
     if (s.phase === 'pick') return pickAng(s, Math.floor(rng(s) * 3));
+    if (s.phase === 'gamble') return gamble(s, !!s.gamble && pl.cash - s.gamble.cost >= reserve(s, p) * (s.botStyle === 'chill' ? 1 : 0.5));
     if (s.phase === 'buy') {
       const i = pl.pos;
       return botWantsBuy(s, p, i) ? buy(s) : decline(s);
@@ -916,7 +1043,7 @@ var Huat = (() => {
   }
 
   return {
-    SQ, N, GROUPS, GROUP_SQ, MRT_COLORS, ANG, KOPI, NEWS, TEKONG, HAWKER, GOTEKONG, ANG_POOL, pickAng, ITEMS, useItem, giveItem, behind, finalRound, PAYDAY, START_CASH, BAIL, LEVEL_NAMES, MRT_RENT,
+    SQ, N, GROUPS, NEWS_ROUNDS, timeLeft, gamble, wild, GROUP_SQ, MRT_COLORS, ANG, KOPI, NEWS, TEKONG, HAWKER, GOTEKONG, ANG_POOL, pickAng, ITEMS, useItem, giveItem, behind, finalRound, PAYDAY, START_CASH, BAIL, LEVEL_NAMES, MRT_RENT,
     newGame, answerProposal, roll, buy, decline, endTurn, build, sell, mortgage, unmortgage, jailPay, jailCard, payDebt, giveUp, autoRaise,
     applyTrade, tradeValid, botJudge, botStep, rentFor, canBuild, canSell, canMortgage, canUnmortgage, mortValue, unmortCost,
     setPlan, buildSet, landingRent, deedRent, income, lease, say, netWorth, liquidValue, groupOwned, fmt, BUYABLE, alive, finish,

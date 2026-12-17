@@ -8,7 +8,7 @@ async function boot(w, h, prefs, saved) {
   const errors = [];
   win.addEventListener('error', (e) => { const t = String(e.error || e.message); if (!/external stylesheet/.test(t)) errors.push(t); });
   win.console.error = (...a) => { const t = a.join(' '); if (!/external stylesheet/.test(t)) errors.push(t); };
-  win.localStorage.setItem('huat.prefs.v1', JSON.stringify(Object.assign({ sound: false, speed: 400 }, prefs || {})));
+  win.localStorage.setItem('huat.prefs.v1', JSON.stringify(Object.assign({ sound: false, speed: 400, ballot: false }, prefs || {})));
   if (saved) win.localStorage.setItem('huat.save.v1', saved);
   const html = fs.readFileSync(__dirname + '/../dist/index.html', 'utf8');
   win.document.write(html);
@@ -28,6 +28,7 @@ async function drive(win, doc, maxSteps = 6000, choose = {}) {
       const id = (s) => m.querySelector(s);
       if (id('#yes') || id('#no')) { if (id('#yes') && !id('#yes').disabled && steps % 3) { id('#yes').click(); buys++; } else id('#no').click(); continue; }
       if (id('.cardbox #ok')) { id('#ok').click(); cards++; continue; }
+      if (id('#ok')) { id('#ok').click(); continue; }
       if (id('[data-ang]')) { const bs = [...m.querySelectorAll('[data-ang]')].filter((b) => !b.disabled); if (bs.length) { bs[steps % bs.length].click(); picks++; } continue; }
       if (id('#y') && id('#n')) { (steps % 2 ? id('#y') : id('#n')).click(); deals++; continue; }
       if (id('#pay')) { debts++; if (!id('#pay').disabled) id('#pay').click(); else if (debts % 2) id('#auto').click(); else id('#gg').click(); continue; }
@@ -150,4 +151,17 @@ test('one tap on Roll again actually rolls the dice', async () => {
   } finally {
     await win.happyDOM.close();
   }
+});
+
+test('BTO Ballot game at iPhone size plays to the end with the ballot sheet and lobangs', async () => {
+  const { win, doc, errors } = await boot(390, 844, { len: 10, ballot: true, tut: 1 });
+  assert.ok(doc.querySelector('#ballot').checked);
+  doc.querySelector('#setup #go').click();
+  await sleep(5);
+  assert.ok(doc.querySelector('#modal.show .sheet.ballot'), 'ballot sheet shows');
+  assert.strictEqual(win.__huat.S.own.filter((o) => o >= 0).length, 6);
+  const r = await drive(win, doc, 20000, { extras: true });
+  assert.strictEqual(win.__huat.S.phase, 'over', JSON.stringify(r));
+  assert.deepStrictEqual(errors, []);
+  await win.happyDOM.close();
 });

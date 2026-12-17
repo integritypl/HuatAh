@@ -17,8 +17,19 @@ let S = null;               // engine state
 let disp = { cash: [], pos: [] };
 let busy = false, botTimer = 0;
 let prefs = Object.assign({ sound: true, speed: 1, seats: null, len: 25, style: 'kiasu', tips: true, tut: 0 }, store.get(PREFS) || {});
+if (prefs.ballot == null) prefs.ballot = true;
 let L = { cs: 42, cw: 42, ch: 42, land: true };
-const W = (ms) => sleep(ms / prefs.speed);
+// Routine bot moves run faster so you spend your time deciding, not waiting.
+// Anything that touches a person, plus news and big moments, keeps normal speed.
+const BOT_X = 2.5;
+let fastNow = false;
+const W = (ms) => sleep(ms / (prefs.speed * (fastNow ? BOT_X : 1)));
+const SLOW_EV = new Set(['news', 'rumour', 'wild', 'gamble', 'gambleResult', 'set', 'finalRound', 'card', 'angpick', 'proposal', 'over', 'bankrupt', 'useItem', 'shield']);
+function routine(e) {
+  if (!S || isHuman(S.turn) || SLOW_EV.has(e.t)) return false;
+  if (e.t === 'rent' || e.t === 'cash' || e.t === 'banner') return !(isHuman(e.to) || isHuman(e.p)) && !(lastRent && (isHuman(lastRent.to) || lastRent.amt >= BIG_RENT));
+  return true;
+}
 
 // ---------------- Sound ----------------
 const Snd = (() => {
@@ -394,7 +405,7 @@ function setDice(d, anim) {
 }
 function msg(t) { const m = $('#msg .tx'); if (m) m.textContent = t; }
 function renderAll() { renderCells(); renderPlayers(); setDice(S.dice, false); renderActs(); renderSpot(); renderFeed(); renderTicker(); }
-const isHuman = (k) => S.players[k].kind !== 'bot';
+const isHuman = (k) => !!(S && k != null && S.players[k] && S.players[k].kind !== 'bot');
 const humans = () => S.players.filter((p) => p.kind !== 'bot' && !p.out).length;
 
 function renderActs() {
@@ -437,6 +448,8 @@ function renderActs() {
   } else if (S.phase === 'pick') {
     msg('Makan break! Pick an ang bao.');
     b('Pick ang bao', pickSheet, 'big go', false, 'pick');
+  } else if (S.phase === 'gamble') {
+    b('See the lobang', gambleSheet, 'big go', false, 'gamble');
   } else if (S.phase === 'debt') {
     b('Raise cash', debtSheet, 'big go', false, 'debt');
   }
@@ -470,9 +483,35 @@ function pulse(i) { const c = $('#c' + i); if (!c) return; c.classList.remove('p
 function hl(i) { board.querySelectorAll('.cell.hl').forEach((c) => c.classList.remove('hl')); if (i >= 0) { const c = $('#c' + i); if (c) c.classList.add('hl'); } }
 
 let lastRent = null;
+const BIG_RENT = 3000;
+const BIG_LINES = ['Walao eh, I pay you rent until can buy another house already.', 'There goes my retirement. And my children\'s retirement.', 'Can I pay in NTUC vouchers?', 'Better I go and stay in Johor.', 'Aiyo, my CPF crying now.'];
+// Huge rent gets a moment: slow build-up, money flying from payer to landlord, both react.
+async function bigRent(e) {
+  const from = $('#pl' + e.p), to = $('#pl' + e.to), c = $('#c' + e.i);
+  pulse(e.i); shake(); Snd.bad();
+  { const o = S.players[e.to].name; msg('Uh oh... ' + H.SQ[e.i].name + ' belongs to ' + (o === 'You' ? 'you' : o) + '!'); }
+  await W(700);
+  if (from && to) {
+    const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+    for (let n = 0; n < 9; n++) setTimeout(() => flyCoin(a.left + a.width / 2, a.top + a.height / 2, b.left + b.width / 2, b.top + b.height / 2), n * 70);
+  } else if (c) { const r = c.getBoundingClientRect(); FX.burst(r.left + r.width / 2, r.top + r.height / 2, 40, 'coin'); }
+  Snd.coins();
+  banner('WALAO!', S.players[e.p].name + (e.p != null && S.players[e.p].name === 'You' ? ' pay ' : ' pays ') + fmt(e.amt) + ' rent!', isHuman(e.to) && !isHuman(e.p) ? 'huat' : 'bad');
+  if (!isHuman(e.p)) botTalk(e.p, BIG_LINES[Math.floor(Math.random() * BIG_LINES.length)]);
+  if (!isHuman(e.to)) setTimeout(() => botSay(e.to, 'gotRent', true), 900 / prefs.speed);
+  await W(1600);
+}
+function flyCoin(x0, y0, x1, y1) {
+  const d = document.createElement('div');
+  d.className = 'flycoin'; d.style.left = x0 + 'px'; d.style.top = y0 + 'px';
+  document.body.appendChild(d);
+  requestAnimationFrame(() => { d.style.transform = `translate(${x1 - x0}px,${y1 - y0}px) scale(.7)`; d.style.opacity = '.2'; });
+  setTimeout(() => d.remove(), 900);
+}
 async function play(ev) {
   lastRent = null;
   for (const e of ev) {
+    fastNow = routine(e);
     switch (e.t) {
       case 'dice': Snd.dice(); setDice(e.d, true); msg(S.players[e.p].name + ' rolled ' + (e.d[0] + e.d[1]) + (e.d[0] === e.d[1] ? ', doubles!' : '')); feed('Rolled ' + (e.d[0] + e.d[1]) + (e.d[0] === e.d[1] ? ' (doubles)' : ''), e.p); await W(isHuman(e.p) ? 650 : 850); break;
       case 'move': {
@@ -555,8 +594,20 @@ async function play(ev) {
         break;
       }
       case 'newsEnd': renderTicker(); renderCells(); break;
+      case 'rumour': Snd.news(); feed('Kopitiam rumour for next round: ' + e.head); renderTicker(); banner('Kopitiam rumour', 'Next round: ' + e.head, 'good'); tip('rumour', 'A rumour comes one round before the news, so you can plan. The black bar shows it.'); await W(2600); break;
+      case 'wild': feed(e.head + ' ' + e.text, e.p); await showNews({ head: e.head, text: e.text, good: e.kind !== 'cb', wild: true }); if (e.i != null) { renderCells(); pulse(e.i); } if (e.kind === 'enbloc' || e.kind === 'inherit') { Snd.huat(); FX.burst(innerWidth / 2, innerHeight / 2, 60, 'coin'); if (e.p != null && !isHuman(e.p)) botSay(e.p, 'huat', true); } renderPlayers(); break;
+      case 'gamble': feed('Lobang: ' + e.title, e.p); if (!isHuman(e.p)) await botGambleShow(e); break;
+      case 'gambleResult': {
+        const nm = S.players[e.p].name;
+        if (!e.yes) { feed(H.say(nm, 'play') + ' safe', e.p); msg(H.say(nm, 'play') + ' safe'); await W(500); break; }
+        feed((e.won ? 'Lobang paid off: +' + fmt(e.prize) : 'Lobang flopped: -' + fmt(e.cost)), e.p);
+        banner(e.won ? 'Lobang huat!' : 'Kena con!', e.text, e.won ? 'huat' : 'bad');
+        if (!e.won) shake();
+        if (!isHuman(e.p)) botSay(e.p, e.won ? 'huat' : 'paidRent', true);
+        await W(1900); break;
+      }
       case 'card': Snd.card(); if (isHuman(e.p)) tip('card', 'Ang Bao cards are mostly good luck. Kopi Talk can go either way.'); feed((e.deck === 'ang' ? 'Ang Bao: ' : 'Kopi Talk: ') + e.text, e.p); await showCard(e); break;
-      case 'rent': lastRent = e; if (isHuman(e.p)) tip('rent', 'Someone owns this place, so you pay them rent. Buy your own places to collect rent too.'); else if (isHuman(e.to)) tip('collect', 'Ka-ching! Others pay you whenever they land on your places.'); if (!isHuman(e.to)) botSay(e.to, 'gotRent'); else botSay(e.p, 'paidRent'); feed('Paid ' + fmt(e.amt) + ' rent to ' + S.players[e.to].name + ' at ' + H.SQ[e.i].name, e.p); msg(H.say(S.players[e.p].name, 'pay') + ' ' + fmt(e.amt) + ' rent to ' + S.players[e.to].name); pulse(e.i); floatAt(e.i, 'Rent ' + fmt(e.amt), '#c8102e'); { const c = $('#c' + e.i); if (c && c.classList.contains('boss')) { const r = c.getBoundingClientRect(); FX.burst(r.left + r.width / 2, r.top + r.height / 2, 26, 'coin'); Snd.coins(); } } break;
+      case 'rent': lastRent = e; if (e.amt >= BIG_RENT) await bigRent(e); if (isHuman(e.p)) tip('rent', 'Someone owns this place, so you pay them rent. Buy your own places to collect rent too.'); else if (isHuman(e.to)) tip('collect', 'Ka-ching! Others pay you whenever they land on your places.'); if (!isHuman(e.to)) botSay(e.to, 'gotRent'); else botSay(e.p, 'paidRent'); feed('Paid ' + fmt(e.amt) + ' rent to ' + S.players[e.to].name + ' at ' + H.SQ[e.i].name, e.p); msg(H.say(S.players[e.p].name, 'pay') + ' ' + fmt(e.amt) + ' rent to ' + S.players[e.to].name); pulse(e.i); floatAt(e.i, 'Rent ' + fmt(e.amt), '#c8102e'); { const c = $('#c' + e.i); if (c && c.classList.contains('boss')) { const r = c.getBoundingClientRect(); FX.burst(r.left + r.width / 2, r.top + r.height / 2, 26, 'coin'); Snd.coins(); } } break;
       case 'bought': {
         const q = H.SQ[e.i];
         feed('Bought ' + q.name + ' for ' + fmt(q.price), e.p); Snd.stamp(); renderCells(); pulse(e.i); stampAt(e.i, 'SOLD', S.players[e.p].color); msg(S.players[e.p].name + ' bought ' + q.name + '!'); botSay(e.p, 'buy');
@@ -599,9 +650,10 @@ function next() {
   if (S.phase === 'over') { store.del(SAVE); gameOver(); return; }
   if (S.phase === 'deal' && S.proposal) { proposalSheet(); return; }
   const k = S.turn;
-  if (!isHuman(k)) { const fresh = S.phase === 'roll' && !S.again; botTimer = setTimeout(() => act(H.botStep), (fresh ? 1100 : 650) / prefs.speed); return; }
+  if (!isHuman(k)) { const fresh = S.phase === 'roll' && !S.again; botTimer = setTimeout(() => act(H.botStep), (fresh ? 1100 : 650) / (prefs.speed * BOT_X)); return; }
   if (S.phase === 'buy') showBuy();
   else if (S.phase === 'pick') pickSheet();
+  else if (S.phase === 'gamble') gambleSheet();
   else if (S.phase === 'debt') debtSheet();
 }
 function save() { if (S && S.phase !== 'over') store.set(SAVE, S); }
@@ -722,7 +774,7 @@ function showNews(e) {
   return new Promise((res) => {
     const icon = Art.svg(e.jacket ? Art.ICON.jacket() : Art.ICON.news());
     soft(false);
-    openModal(`<div class="cardbox news ${e.good ? 'up' : 'down'}"><div class="brk">Breaking news</div>${icon}<h3>${esc(e.head)}</h3><p>${esc(e.text)}</p><button class="big" id="ok">${e.good ? 'Huat!' : 'Wah lau'}</button></div>`, (m) => {
+    openModal(`<div class="cardbox news ${e.wild ? 'wild' : e.good ? 'up' : 'down'}"><div class="brk">${e.wild ? 'Once in a blue moon' : 'Breaking news'}</div>${icon}<h3>${esc(e.head)}</h3><p>${esc(e.text)}</p>${e.wild ? '' : `<p class="lasts">Lasts ${H.NEWS_ROUNDS} rounds</p>`}<button class="big" id="ok">${e.good ? 'Huat!' : 'Wah lau'}</button></div>`, (m) => {
       let t = 0;
       const done = () => { clearTimeout(t); closeModal(); res(); };
       $('#ok', m).onclick = done;
@@ -732,9 +784,11 @@ function showNews(e) {
 }
 function renderTicker() {
   const el = $('#ticker'); if (!el || !S) return;
-  const n = S.news && H.NEWS[S.news.idx];
-  el.classList.toggle('on', !!n);
-  if (n) el.innerHTML = `<span class="tk2">${Art.svg(n.jacket ? Art.ICON.jacket() : Art.ICON.news())}</span><span>${esc(n.text.replace(/^"[^"]*" /, ''))}</span>`;
+  const n = S.news && H.NEWS[S.news.idx], r = S.rumour != null && H.NEWS[S.rumour];
+  el.classList.toggle('on', !!(n || r));
+  const left = n ? Math.max(1, S.news.until - S.round) : 0;
+  el.innerHTML = (n ? `<span class="tk2">${Art.svg(n.jacket ? Art.ICON.jacket() : Art.ICON.news())}</span><span>${esc(n.text.replace(/^"[^"]*" /, ''))} <i class="tkl">${left} round${left > 1 ? 's' : ''} left</i></span>` : '')
+    + (r ? `<span class="rum"><b>Rumour, next round:</b> ${esc(r.head)}</span>` : '');
 }
 // Bot trash talk
 const TALK = {
@@ -754,6 +808,11 @@ function botSay(k, kind, force) {
   if (!force && (now - lastTalk < 3500 / prefs.speed || Math.random() > 0.65)) return;
   lastTalk = now;
   const pool = TALK[kind], line = pool[Math.floor(Math.random() * pool.length)];
+  botTalk(k, line);
+}
+function botTalk(k, line) {
+  if (!S || k == null || isHuman(k)) return;
+  lastTalk = Date.now();
   const pl = $('#pl' + k); if (!pl) return;
   pl.querySelectorAll('.bub').forEach((b) => b.remove());
   const b = document.createElement('div');
@@ -923,7 +982,7 @@ function trade() {
 }
 
 function fullRulesHTML() {
-  return `<ul class="rules"><li>Everyone starts with ${fmt(H.START_CASH)}. Roll two dice and move around the island.</li><li>Land on unowned property to buy it. Others pay you rent when they land on yours.</li><li>Unowned squares show their price. Owned ones show a tag in the owner's colour with the rent you pay there.</li><li>Every 3 rounds a breaking news headline hits. It can pay or charge everyone, or double or halve rents for some areas for one round.</li><li>Own a whole colour set to double the rent and build storeys (up to 4, then a Tower). Build evenly.</li><li>Pass Payday to collect ${fmt(H.PAYDAY)} and a power-up, if you're not holding one: Grab Shortcut (+3 steps), Rent Shield (skip your next rent) or Taxman Visit (the richest other player pays you up to $1M). The further behind you are, the better your odds of the Taxman.</li><li>Hawker Centre: pick 1 of 3 ang baos.</li><li>MRT lines pay more the more lines you own. Senoko and Marina Barrage charge by the dice roll.</li><li>Kena ICT sends you to Tekong. Roll doubles, pay ${fmt(H.BAIL)} or use an exemption letter to book out. Three doubles in a row also sends you there.</li><li>Short of cash? Sell storeys or mortgage property. Can't pay at all? Bankrupt, GG.</li><li>Trade anytime on your turn. Bots may offer you deals too.</li><li>With a round limit, the last round is the Final round: landing rent is doubled. The richest player (cash plus property) wins when time is up.</li></ul>`;
+  return `<ul class="rules"><li>Everyone starts with ${fmt(H.START_CASH)}. With the BTO Ballot on, everyone also gets 2 HDB homes in different estates, paid from that money. Roll two dice and move around the island.</li><li>Land on unowned property to buy it. Others pay you rent when they land on yours.</li><li>Unowned squares show their price. Owned ones show a tag in the owner's colour with the rent you pay there.</li><li>Every 3 rounds a breaking news headline hits, with a kopitiam rumour one round before. It can pay or charge everyone, or double or halve rents for some areas for 3 rounds.</li><li>Kopi Talk sometimes brings a lobang: put money in for a chance at a big payout, or play safe. Your choice.</li><li>Once in a blue moon, something wild happens: an en bloc jackpot, Ah Gong's inheritance, a circuit breaker or a property bubble.</li><li>Own a whole colour set to double the rent and build storeys (up to 4, then a Tower). Build evenly.</li><li>Pass Payday to collect ${fmt(H.PAYDAY)} and a power-up, if you're not holding one: Grab Shortcut (+3 steps), Rent Shield (skip your next rent) or Taxman Visit (the richest other player pays you up to $1M). The further behind you are, the better your odds of the Taxman.</li><li>Hawker Centre: pick 1 of 3 ang baos.</li><li>MRT lines pay more the more lines you own. Senoko and Marina Barrage charge by the dice roll.</li><li>Kena ICT sends you to Tekong. Roll doubles, pay ${fmt(H.BAIL)} or use an exemption letter to book out. Three doubles in a row also sends you there.</li><li>Short of cash? Sell storeys or mortgage property. Can't pay at all? Bankrupt, GG.</li><li>Trade anytime on your turn. Bots may offer you deals too.</li><li>With a round limit, the last round is the Final round: landing rent is doubled. The richest player (cash plus property) wins when time is up.</li><li>The GitHub version counts how many games are played, with no names and no cookies.</li></ul>`;
 }
 const HOWTO = [
   { ic: 'die', h: 'Roll and move', t: 'Tap Roll. Your piece walks around Singapore.' },
@@ -1012,6 +1071,7 @@ function tallyHTML(names, hiName) {
 }
 
 function gameOver() {
+  if (S && !S.tracked) { S.tracked = true; track('finish-' + gameKind(S), 'Game finished'); }
   recordWin();
   $('#tip').classList.remove('show');
   const rank = S.players.map((p, k) => ({ p, k, v: p.out ? -1 : H.netWorth(S, k) })).sort((a, b) => b.v - a.v);
@@ -1021,7 +1081,7 @@ function gameOver() {
   const steps = rank.length, gap = 0.55, roll = gap * (steps - 1) + 0.9;
   soft(false);
   openModal(`<div class="sheet over" style="max-width:440px;text-align:center"><div class="kingtok" style="width:70px;height:70px;margin:0 auto">${Art.token(w.token)}</div><h2 class="ovh"><span class="wait">And the richest one is...</span><span class="won">${esc(H.say(w.name, 'win'))}!</span></h2><div class="list">${rank.map((r, n) => `<div class="li rv" style="border-left-color:${r.p.color};animation-delay:${(n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2)}s"><div class="t" style="text-align:left"><b>${n + 1}. ${esc(r.p.name)}</b><small>${capFor(r, n)}${r.p.out ? '' : ' · worth ' + fmt(r.v)}</small>${r.p.out ? '' : `<small class="breakdown">${fmt(r.p.cash)} cash + ${fmt(r.v - r.p.cash)} property${S.steady ? ' · Lease earnings ' + fmt(r.p.leases || 0) : ''}</small>`}</div></div>`).join('')}</div>${awardsHTML(roll + 0.6)}<div class="tallywrap rv" style="animation-delay:${(roll + 1.8).toFixed(2)}s">${tallyHTML(S.players.map((p) => p.name), w.name)}</div><div class="row" style="justify-content:center"><button class="big" id="again">Rematch</button><button class="alt" id="set">Change players</button></div></div>`, (m) => {
-    $('#again', m).onclick = () => { closeModal(); startGame(lastCfg); };
+    $('#again', m).onclick = () => { closeModal(); track('rematch', 'Rematch'); startGame(lastCfg); };
     $('#set', m).onclick = () => { closeModal(); S = null; setup(); };
     Snd.drumroll(roll);
     for (let n = steps - 1; n > 0; n--) setTimeout(() => Snd.reveal(), gap * (steps - 1 - n) * 1000);
@@ -1075,6 +1135,7 @@ function setup() {
     </div>
     <button class="ghost endless${prefs.len == 0 ? ' on' : ''}" data-len="0">${prefs.len == 0 ? 'No round limit: play till one player is left' : 'Or play with no round limit'}</button>
     ${prefs.len ? `<label class="steady"><input type="checkbox" id="steady" ${prefs.steady ? 'checked' : ''}><span><b>Steady rent</b><small>Earn cash from homes every round. Collect 35% less when rivals land on buildings of 3 storeys or more.</small></span></label>` : ''}
+    <label class="steady"><input type="checkbox" id="ballot" ${prefs.ballot ? 'checked' : ''}><span><b>BTO Ballot start</b><small>Everyone starts with 2 HDB homes, so deals start from round 1.</small></span></label>
     <div class="opt">Bots <select id="sty"><option value="kiasu"${prefs.style === 'kiasu' ? ' selected' : ''}>Kiasu (buy everything)</option><option value="chill"${prefs.style === 'chill' ? ' selected' : ''}>Chill (keep more cash)</option></select></div>
     <div class="row"><button class="big" id="go">${prefs.len == 10 ? 'Start quick game' : prefs.len == 0 ? 'Start, no limit' : prefs.len == 25 ? 'Start full game' : 'Start'}</button><button class="ghost" id="rules">How to play</button></div></div></div>`;
     const hero = $('.hero', el);
@@ -1085,6 +1146,8 @@ function setup() {
     el.querySelectorAll('[data-len]').forEach((t) => t.onclick = () => { prefs.len = +t.dataset.len; Snd.click(); draw(); });
     const steady = $('#steady', el);
     if (steady) steady.onchange = () => { prefs.steady = steady.checked; };
+    const bal = $('#ballot', el);
+    if (bal) bal.onchange = () => { prefs.ballot = bal.checked; };
     $('#sty', el).onchange = (e) => { prefs.style = e.target.value; };
     $('#rules', el).onclick = () => showHowTo();
     const rt = $('#rtally', el);
@@ -1097,15 +1160,31 @@ function setup() {
       prefs.seats = seats; store.set(PREFS, prefs);
       startGame({
         players: seats.map((s, k) => ({ ...s, color: COLORS[k] })).filter((s) => s.kind !== 'off').map((s, k) => ({ name: (s.name || '').trim() || 'Player ' + (k + 1), kind: s.kind, token: s.token, color: s.color })),
-        maxRounds: prefs.len, steady: prefs.steady, botStyle: prefs.style,
+        maxRounds: prefs.len, steady: prefs.steady, botStyle: prefs.style, ballot: prefs.ballot,
       });
     };
   }
   draw();
 }
+// Anonymous play counts (GoatCounter, no cookies, no names). Only on the GitHub site.
+const STATS_ON = /(^|\.)github\.io$/.test(location.hostname);
+if (STATS_ON) {
+  const g = document.createElement('script');
+  g.async = true; g.src = 'https://gc.zgo.at/count.js';
+  g.setAttribute('data-goatcounter', 'https://huatah.goatcounter.com/count');
+  document.head.appendChild(g);
+}
+function track(name, title) {
+  try { if (STATS_ON && window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: name, title: title || name, event: true }); } catch (e) { /* stats never break the game */ }
+}
+function gameKind(cfg) {
+  const humans = cfg.players.filter((p) => p.kind === 'human').length;
+  return (cfg.maxRounds ? (cfg.maxRounds <= 10 ? 'quick' : 'full') : 'nolimit') + '-' + (humans > 1 ? 'friends' : 'vsbots');
+}
 function startGame(cfg) {
   lastCfg = cfg; FEED = []; TIPS_SEEN = new Set();
   S = H.newGame(cfg);
+  track('start-' + gameKind(cfg), 'Game started');
   $('#setup').style.display = 'none';
   if (!prefs.tut && cfg.players.some((p) => p.kind === 'human')) { buildBoard(); renderAll(); placeAll(); showHowTo(begin); }
   else begin();
@@ -1114,9 +1193,38 @@ function begin() {
   sync();
   buildBoard();
   renderAll(); placeAll();
+  if (S.ballot && !S.turns && !S.ballotShown) { S.ballotShown = true; save(); ballotSheet(begin); return; }
   if (!S.turns && S.phase === 'roll' && !S.dice[0]) msg(isHuman(S.turn) ? 'Tap Roll to start!' : S.players[S.turn].name + ' starts.');
-  if (!lastCfg) lastCfg = { players: S.players.map((p) => ({ name: p.name, kind: p.kind, token: p.token, color: p.color })), maxRounds: S.maxRounds, steady: S.steady, botStyle: S.botStyle };
+  if (!lastCfg) lastCfg = { players: S.players.map((p) => ({ name: p.name, kind: p.kind, token: p.token, color: p.color })), maxRounds: S.maxRounds, steady: S.steady, botStyle: S.botStyle, ballot: !!S.ballot };
   next();
+}
+
+// BTO Ballot results, shown once at the start.
+function ballotSheet(done) {
+  soft(false);
+  const rows = S.players.map((p, k) => `<div class="li" style="border-left-color:${p.color}"><div class="tk">${Art.token(p.token)}</div><div class="t"><b>${esc(p.name)}</b><small>${(S.ballot[k] || []).map((i) => esc(H.SQ[i].name)).join(' + ')}</small></div></div>`).join('');
+  openModal(`<div class="sheet ballot"><h2>BTO Ballot results!</h2><p class="sub">Everyone's ballot kena. You each got 2 homes, paid from your starting money. Trade to complete a set!</p><div class="list">${rows}</div><div class="row"><button class="big" id="ok">Huat, let's go</button></div></div>`, (m) => {
+    Snd.huat(); FX.burst(innerWidth / 2, innerHeight / 3, 50, 'confetti');
+    S.ballot.flat().forEach((i, n) => setTimeout(() => pulse(i), n * 90));
+    $('#ok', m).onclick = () => { closeModal(); done(); };
+  });
+}
+// Lobang: Kopi Talk offers a gamble.
+function gambleSheet() {
+  if (!S || S.phase !== 'gamble' || !S.gamble || modal.classList.contains('show')) return;
+  const g = S.gamble, c = H.KOPI[g.idx], pl = S.players[g.p];
+  soft(false);
+  openModal(`<div class="cardbox kopi lobang">${Art.svg(Art.ICON.kopi())}<h3>${esc(c.title)}</h3><p>${humans() > 1 ? '<b>' + esc(pl.name) + ':</b> ' : ''}${esc(c.text)}</p><p class="odds">Cost ${fmt(g.cost)} · Win ${fmt(g.prize)} · Cash ${fmt(pl.cash)}</p><div class="row"><button class="big" id="yes">${esc(c.yes)}</button><button class="alt" id="no">${esc(c.no)}</button></div></div>`, (m) => {
+    $('#yes', m).onclick = () => { closeModal(); act(H.gamble, true); };
+    $('#no', m).onclick = () => { closeModal(); act(H.gamble, false); };
+  });
+}
+async function botGambleShow(e) {
+  soft(true);
+  const c = H.KOPI[e.idx];
+  openModal(`<div class="cardbox kopi lobang">${Art.svg(Art.ICON.kopi())}<h3>${esc(c.title)}</h3><p><b>${esc(S.players[e.p].name)}:</b> ${esc(c.text)}</p><p class="odds">${esc(S.players[e.p].name)} is thinking...</p></div>`);
+  await W(2600);
+  if (modal.classList.contains('show') && $('.lobang', modal)) closeModal();
 }
 
 // test hooks

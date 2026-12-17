@@ -2,9 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert');
 const H = require('../src/engine.js');
 
-const cfg = (n = 4, kind = 'bot', maxRounds = 0) => ({
+// Older tests check the base rules, so character powers and auctions are off unless a test turns them on.
+const cfg = (n = 4, kind = 'bot', maxRounds = 0, extra = {}) => ({
   players: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, kind, token: i, color: '#000' })),
-  maxRounds,
+  maxRounds, powers: false, auctions: false, ...extra,
 });
 
 function invariants(s) {
@@ -552,4 +553,113 @@ test('1.3 bots use sabotage and the two-roll pick in real games', () => {
   assert.ok(sab / games > 0.5, 'sabotage played ' + sab);
   assert.ok(two / games > 0.3, 'two-roll used ' + two);
   assert.ok(stall > 0 && block > 0);
+});
+
+test('1.4 auction: passing starts bidding, highest bid wins and pays, nobody bids leaves it unsold', () => {
+  const s = H.newGame(cfg(3, 'human', 0, { auctions: true }), 21);
+  s.players[0].pos = 0;
+  H.roll(s, [1, 2]); // lands on a place for sale
+  const i = s.players[0].pos;
+  assert.strictEqual(s.phase, 'buy');
+  const ev = H.decline(s);
+  assert.ok(ev.some((e) => e.t === 'auction'));
+  assert.strictEqual(s.phase, 'auction');
+  assert.strictEqual(H.aucBidder(s), 1, 'the next player bids first');
+  H.aucBid(s, 100);        // P1 bids 100
+  H.aucBid(s, 500);        // P2 raises to 600
+  H.aucBid(s, 0);          // P0 (who passed) drops
+  assert.strictEqual(H.aucBidder(s), 1);
+  H.aucBid(s, 100);        // P1 700
+  const c2 = s.players[2].cash, c1 = s.players[1].cash;
+  const end = H.aucBid(s, 0); // P2 drops, P1 wins at 700
+  assert.ok(end.some((e) => e.t === 'aucEnd' && e.p === 1 && e.amt === 700));
+  assert.strictEqual(s.own[i], 1);
+  assert.strictEqual(s.players[1].cash, c1 - 700);
+  assert.strictEqual(s.players[2].cash, c2);
+  assert.strictEqual(s.phase, 'end');
+  // nobody bids
+  const t = H.newGame(cfg(2, 'human', 0, { auctions: true }), 22);
+  H.roll(t, [1, 2]); const j = t.players[0].pos; H.decline(t);
+  H.aucBid(t, 0); H.aucBid(t, 0);
+  assert.strictEqual(t.own[j], -1);
+  assert.strictEqual(t.phase, 'end');
+  // a broke player is skipped automatically
+  const u = H.newGame(cfg(3, 'human', 0, { auctions: true }), 23);
+  u.players[1].cash = 50;
+  H.roll(u, [1, 2]); H.decline(u);
+  assert.strictEqual(H.aucBidder(u), 2);
+});
+
+test('1.4 character powers each do what they say', () => {
+  const mk = (tokens, extra = {}) => { const c = cfg(tokens.length, 'human', 0, { powers: true, ...extra }); c.players.forEach((p, k) => (p.token = tokens[k])); return H.newGame(c, 31); };
+  // Durian (0) collects 10% more, Shades Cat (7) pays 15% less
+  let s = mk([7, 0]); s.own[1] = 1; s.players[0].pos = H.N - 2; s.players[0].item = 'taxman';
+  const base = H.SQ[1].rents[0];
+  let ev = H.roll(s, [1, 2]);
+  const r = ev.find((e) => e.t === 'rent');
+  assert.strictEqual(r.amt, Math.round(Math.round(base * 1.1 / 10) * 10 * 0.85 / 10) * 10);
+  // Lion Pup (6) buys 10% cheaper
+  s = mk([6, 1]); H.roll(s, [1, 2]); const q = H.SQ[s.players[0].pos]; const c0 = s.players[0].cash; H.buy(s);
+  assert.strictEqual(s.players[0].cash, c0 - Math.round(q.price * 0.9 / 10) * 10);
+  // Otter (2) starts with the slipper
+  s = mk([2, 1]); assert.deepStrictEqual(s.players[0].sabs, ['slipper']); assert.deepStrictEqual(s.players[1].sabs, []);
+  // Kaya Toast (9) bails for half
+  s = mk([9, 1]); s.players[0].jail = true; s.players[0].pos = H.TEKONG; const k0 = s.players[0].cash; H.jailPay(s);
+  assert.strictEqual(s.players[0].cash, k0 - H.BAIL / 2);
+  // Boba (10) +300 at Payday, Robo (8) always a sabotage card
+  s = mk([10, 8]); s.players[0].pos = H.N - 2; s.players[0].item = 'taxman'; const b0 = s.players[0].cash; H.roll(s, [1, 2]);
+  assert.ok(s.players[0].cash >= b0 + H.PAYDAY + 300 - 100);
+  s.players[1].pos = H.N - 2; s.players[1].item = 'taxman';
+  if (s.phase === 'buy') H.decline(s); H.endTurn(s); H.roll(s, [1, 2]);
+  assert.strictEqual(s.players[1].sabs.length, 1);
+  // Lucky Ang Bao (4): hawker pays 50% more
+  s = mk([4, 1]); s.phase = 'pick'; s.pick = { p: 0, prizes: [500, 800, 1000] }; const a0 = s.players[0].cash; H.pickAng(s, 0);
+  assert.strictEqual(s.players[0].cash, a0 + 750);
+  // MRT Mo (5): MRT rent +50%
+  s = mk([1, 5]); const m = H.SQ.find((x) => x.type === 'mrt').i; s.own[m] = 1;
+  assert.strictEqual(H.landingRent(s, m, 7), Math.round(H.MRT_RENT[1] * 1.5 / 10) * 10);
+  // Chilli Crabby (3): bots ask 25% less
+  s = mk([3, 1]); s.players[1].kind = 'bot'; s.own[1] = 1;
+  const o = { from: 0, to: 1, give: [], get: [1], cashGive: 0, cashGet: 0 };
+  const crabAsk = H.botJudge(s, o).ask; s.powers = false; const plainAsk = H.botJudge(s, o).ask;
+  assert.ok(crabAsk < plainAsk, crabAsk + ' < ' + plainAsk);
+  // Chope Tissue (11) pays 10% less for an auction win
+  s = mk([1, 11], { auctions: true }); H.roll(s, [1, 2]); H.decline(s); const ch = s.players[1].cash;
+  H.aucBid(s, 1000); H.aucBid(s, 0);
+  assert.strictEqual(s.players[1].cash, ch - 900);
+  // powers off: nothing changes
+  s = mk([6, 1]); s.powers = false; H.roll(s, [1, 2]); const p0 = s.players[0].cash; const qq = H.SQ[s.players[0].pos]; H.buy(s);
+  assert.strictEqual(s.players[0].cash, p0 - qq.price);
+});
+
+test('1.4 Chaos Mode: news every 2 rounds, everyone starts with a sabotage card', () => {
+  const s = H.newGame(cfg(4, 'bot', 12, { chaos: true, powers: false }), 41);
+  assert.ok(s.players.every((p) => p.sabs.length === 1));
+  const newsRounds = new Set();
+  let steps = 0;
+  while (s.phase !== 'over' && steps < 20000) {
+    const ev = s.phase === 'deal' ? H.answerProposal(s, false) : H.botStep(s);
+    ev.forEach((e) => { if (e.t === 'news') newsRounds.add(s.round); });
+    steps++; invariants(s);
+  }
+  assert.deepStrictEqual([...newsRounds].sort((a, b) => a - b).slice(0, 3), [2, 4, 6]);
+});
+
+test('1.4 bot games with auctions, powers and chaos all finish soundly', () => {
+  let auctions = 0, sold = 0, games = 0;
+  for (let seed = 1; seed <= 150; seed++) {
+    const c = cfg(4, 'bot', seed % 3 ? 10 : 0, { auctions: true, powers: true, chaos: seed % 2 === 0, ballot: seed % 4 === 0 });
+    c.players.forEach((p, k) => (p.token = (seed + k * 3) % 12));
+    const s = H.newGame(c, seed);
+    let steps = 0;
+    while (s.phase !== 'over' && steps < 60000) {
+      const ev = s.phase === 'deal' ? H.answerProposal(s, steps % 2 === 0) : H.botStep(s);
+      ev.forEach((e) => { if (e.t === 'auction') auctions++; if (e.t === 'aucEnd' && e.p >= 0) sold++; });
+      steps++; invariants(s);
+      if (s.round > 400) break;
+    }
+    if (s.phase === 'over') games++;
+  }
+  assert.ok(games >= 147, 'finished ' + games);
+  assert.ok(auctions > 50 && sold / auctions > 0.5, auctions + ' auctions, ' + sold + ' sold');
 });

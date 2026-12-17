@@ -16,7 +16,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let S = null;               // engine state
 let disp = { cash: [], pos: [] };
 let busy = false, botTimer = 0;
-let prefs = Object.assign({ sound: true, speed: 1, seats: null, len: 25, style: 'kiasu', tips: true, tut: 0 }, store.get(PREFS) || {});
+let prefs = Object.assign({ sound: true, speed: 1, seats: null, len: 25, style: 'kiasu', tips: true, tut: 0, auctions: true, powers: true, chaos: false }, store.get(PREFS) || {});
 if (prefs.ballot == null) prefs.ballot = true;
 let L = { cs: 42, cw: 42, ch: 42, land: true };
 // Routine bot moves run faster so you spend your time deciding, not waiting.
@@ -24,7 +24,7 @@ let L = { cs: 42, cw: 42, ch: 42, land: true };
 const BOT_X = 2.5;
 let fastNow = false;
 const W = (ms) => sleep(ms / (prefs.speed * (fastNow ? BOT_X : 1)));
-const SLOW_EV = new Set(['news', 'rumour', 'wild', 'gamble', 'gambleResult', 'set', 'finalRound', 'card', 'angpick', 'proposal', 'over', 'bankrupt', 'useItem', 'shield', 'sab', 'sabGet', 'stall', 'choice', 'rentOff']);
+const SLOW_EV = new Set(['news', 'rumour', 'wild', 'gamble', 'gambleResult', 'set', 'finalRound', 'card', 'angpick', 'proposal', 'over', 'bankrupt', 'useItem', 'shield', 'auction', 'aucEnd', 'sab', 'sabGet', 'stall', 'choice', 'rentOff']);
 function routine(e) {
   if (!S || isHuman(S.turn) || SLOW_EV.has(e.t)) return false;
   if (e.t === 'rent' || e.t === 'cash' || e.t === 'banner') return !(isHuman(e.to) || isHuman(e.p)) && !(lastRent && (isHuman(lastRent.to) || lastRent.amt >= BIG_RENT));
@@ -393,7 +393,8 @@ function spotlight(k) {
   board.classList.add('spot');
   mine.forEach((q) => { const c = $('#c' + q.i); if (c) c.classList.add('pick'); });
   const pl = $('#pl' + k); if (pl) pl.classList.add('pick');
-  msg(mine.length ? H.say(S.players[k].name, 'own') + ' ' + mine.length + ' ' + (mine.length === 1 ? 'property' : 'properties') + '. Tap again to close.' : H.say(S.players[k].name, 'own') + ' nothing yet.');
+  const pwr = S.powers && H.POWERS[S.players[k].token] ? ' Power: ' + H.POWERS[S.players[k].token].text : '';
+  msg((mine.length ? H.say(S.players[k].name, 'own') + ' ' + mine.length + ' ' + (mine.length === 1 ? 'property' : 'properties') + '.' : H.say(S.players[k].name, 'own') + ' nothing yet.') + pwr);
   Snd.click();
   spotT = setTimeout(off, 5000);
 }
@@ -413,6 +414,13 @@ function renderActs() {
   a.innerHTML = '';
   if (!S || busy || S.phase === 'over') return;
   const p = S.players[S.turn];
+  if (S.phase === 'auction') {
+    const k = H.aucBidder(S);
+    if (!isHuman(k)) { msg('Auction for ' + H.SQ[S.auc.i].name + '...'); return; }
+    msg((humans() > 1 ? S.players[k].name + ': your bid' : 'Your bid') + ' for ' + H.SQ[S.auc.i].name);
+    const b0 = document.createElement('button'); b0.className = 'big go'; b0.dataset.k = 'auction'; b0.textContent = 'Open auction'; b0.onclick = () => { Snd.click(); auctionSheet(); }; a.appendChild(b0);
+    return;
+  }
   if (!isHuman(S.turn)) { msg(p.name + ' is thinking...'); return; }
   const b = (label, fn, cls = '', dis = false, key = '', icon = '') => { const x = document.createElement('button'); x.innerHTML = (icon ? Art.svg(icon, '0 0 24 24') : '') + '<span>' + esc(label) + '</span>'; x.className = cls; x.disabled = dis; if (key) x.dataset.k = key; x.onclick = () => { Snd.click(); fn(); }; a.appendChild(x); };
   const extras = () => { b('Property', manage, 'sm', false, 'prop', IC_HOUSE); b('Trade', trade, 'sm', false, 'trade', IC_SWAP); };
@@ -441,12 +449,12 @@ function renderActs() {
     sabBtn(p);
     extras();
   } else if (S.phase === 'buy') {
-    const q = H.SQ[p.pos], can = p.cash >= q.price;
+    const q = H.SQ[p.pos], price = H.priceFor(S, S.turn, q.i), can = p.cash >= price;
     const r0 = q.type === 'prop' ? H.deedRent(S, q.i, 0) * finalFactor() : q.type === 'mrt' ? H.MRT_RENT[1] * finalFactor() : 0;
     msg(can ? 'Buy ' + q.name + '? Others pay you ' + (r0 ? fmt(r0) + ' or more' : 'rent') + ' when they land here.' : 'Not enough cash for ' + q.name + '. Mortgage something, or tap Pass.');
     tip('buy', can ? 'Buy places you land on. Anyone who lands there later pays you rent.' : 'Short of cash? Tap Property to mortgage something, or just Pass.');
-    b('Buy ' + fmt(q.price), () => act(H.buy), 'big go', !can, 'buy');
-    b('Pass', () => act(H.decline), 'sm', false, 'pass');
+    b('Buy ' + fmt(price), () => act(H.buy), 'big go', !can, 'buy');
+    b(S.auctions ? 'Pass to auction' : 'Pass', () => act(H.decline), 'sm', false, 'pass');
     b('Details', () => showBuy(), 'sm', false, 'offer');
     if (!can) b('Property', () => manage(), 'sm', false, 'prop', IC_HOUSE);
   } else if (S.phase === 'choose') {
@@ -633,6 +641,18 @@ async function play(ev) {
       case 'trade': feed('Deal with ' + S.players[e.o.to].name, e.o.from); renderCells(); msg('Deal done between ' + S.players[e.o.from].name + ' and ' + S.players[e.o.to].name + '.'); Snd.good(); await W(600); break;
       case 'bankrupt': feed('Went bankrupt', e.p); botSay(e.p, 'broke', true); face(e.p, '💀'); S.players.forEach((o, j) => { if (j !== e.p && !o.out) face(j, '🤣'); }); renderPlayers(); placeAll(); renderCells(); break;
       case 'log': msg(e.text); feed(e.text); await W(500); break;
+      case 'auction': feed('Passed on ' + H.SQ[e.i].name + ', so it goes to auction', e.p); Snd.news(); hl(e.i); pulse(e.i); banner('Auction!', H.SQ[e.i].name + ' goes to the highest bidder', 'good'); tip('auction', 'Auction: everyone takes turns to raise the bid or drop out. Highest bid wins the place.'); await W(1100); break;
+      case 'bid': aucShow(e); floatText(e.p, 'Bid ' + fmt(e.amt), '#b7791f'); Snd.coin(); feed('Bid ' + fmt(e.amt) + ' for ' + H.SQ[e.i].name, e.p); if (!isHuman(e.p) && Math.random() < 0.3) botSay(e.p, 'buy'); await W(isHuman(e.p) ? 250 : 520); break;
+      case 'aucOut': aucShow(e); if (!e.broke) floatText(e.p, 'Out', '#7a6250'); feed((e.broke ? 'Not enough cash to bid' : 'Dropped out of the auction'), e.p); await W(e.broke ? 120 : 360); break;
+      case 'aucEnd': {
+        aucClose();
+        const q = H.SQ[e.i];
+        if (e.p < 0) { feed('Nobody bid. ' + q.name + ' stays for sale.'); msg('Nobody bid. ' + q.name + ' stays for sale.'); await W(700); break; }
+        feed('Won the auction for ' + q.name + ' at ' + fmt(e.amt), e.p); Snd.stamp(); renderCells(); pulse(e.i); stampAt(e.i, 'SOLD', S.players[e.p].color);
+        banner('Sold!', H.say(S.players[e.p].name, 'win') + ' ' + q.name + ' for ' + fmt(e.amt) + (e.amt < e.bid ? ' (Chope Master: 10% off)' : ''), isHuman(e.p) ? 'huat' : 'good');
+        face(e.p, '🤑'); if (!isHuman(e.p)) botSay(e.p, 'buy', true);
+        await W(1500); break;
+      }
       case 'choice': feed('Rolled two options to pick from', e.p); msg(H.say(S.players[e.p].name, 'roll') + ' twice and picks one'); if (!isHuman(e.p)) await botChoiceShow(e); break;
       case 'chosen': if (!isHuman(e.p)) { feed('Picked a ' + (e.d[0] + e.d[1]), e.p); face(e.p, '🧐'); } break;
       case 'stall': feed('MRT breakdown: no move this turn', e.p); Snd.bad(); banner('MRT breakdown!', e.text, isHuman(e.p) ? 'bad' : 'good'); face(e.p, '😤'); await W(1500); renderPlayers(); break;
@@ -676,6 +696,10 @@ function next() {
   if (!S) return;
   if (S.phase === 'over') { store.del(SAVE); gameOver(); return; }
   if (S.phase === 'deal' && S.proposal) { proposalSheet(); return; }
+  if (S.phase === 'auction') {
+    if (!isHuman(H.aucBidder(S))) { botTimer = setTimeout(() => act(H.botStep), 500 / (prefs.speed * BOT_X)); return; }
+    auctionSheet(); return;
+  }
   const k = S.turn;
   if (!isHuman(k)) { const fresh = S.phase === 'roll' && !S.again; botTimer = setTimeout(() => act(H.botStep), (fresh ? 1100 : 650) / (prefs.speed * BOT_X)); return; }
   if (S.phase === 'buy') showBuy();
@@ -788,10 +812,10 @@ function showSquare(i) {
 }
 function showBuy() {
   if (S.phase !== 'buy' || !isHuman(S.turn)) return;
-  const p = S.players[S.turn], i = p.pos, q = H.SQ[i];
-  const can = p.cash >= q.price;
+  const p = S.players[S.turn], i = p.pos, q = H.SQ[i], price = H.priceFor(S, S.turn, i);
+  const can = p.cash >= price;
   soft(true);
-  openModal(`<div class="sheet"><div class="deed">${deedHTML(i)}<div class="side"><div><div class="pic">${Art.sqIcon(q, H)}</div><h2>${esc(q.name)}</h2><div class="pricebig">${fmt(q.price)}</div><p>${can ? fmt(p.cash - q.price) + ' cash left after buying' : 'Short by ' + fmt(q.price - p.cash) + '. Mortgage or sell first.'}</p>${setSummary(q, true)}</div><div class="row"><button class="big" id="yes"${can ? '' : ' disabled'}>Buy ${fmt(q.price)}</button><button class="alt" id="no">Pass</button>${can ? '' : '<button class="alt" id="mg">My property</button>'}<button class="alt" id="see">See board</button></div></div></div></div>`, (m) => {
+  openModal(`<div class="sheet"><div class="deed">${deedHTML(i)}<div class="side"><div><div class="pic">${Art.sqIcon(q, H)}</div><h2>${esc(q.name)}</h2><div class="pricebig">${fmt(price)}${price < q.price ? ` <small class="was">${fmt(q.price)}</small>` : ''}</div><p>${can ? fmt(p.cash - price) + ' cash left after buying' : 'Short by ' + fmt(price - p.cash) + '. Mortgage or sell first.'}</p>${setSummary(q, true)}${S.auctions ? '<p><small>If you pass, everyone bids for it in an auction, you included.</small></p>' : ''}</div><div class="row"><button class="big" id="yes"${can ? '' : ' disabled'}>Buy ${fmt(price)}</button><button class="alt" id="no">${S.auctions ? 'Pass to auction' : 'Pass'}</button>${can ? '' : '<button class="alt" id="mg">My property</button>'}<button class="alt" id="see">See board</button></div></div></div></div>`, (m) => {
     $('#yes', m).onclick = () => { closeModal(); act(H.buy); };
     $('#no', m).onclick = () => { closeModal(); act(H.decline); };
     const mg = $('#mg', m); if (mg) mg.onclick = () => { closeModal(); manage(() => showBuy()); };
@@ -1025,7 +1049,7 @@ function trade() {
 }
 
 function fullRulesHTML() {
-  return `<ul class="rules"><li>Everyone starts with ${fmt(H.START_CASH)}. With the BTO Ballot on, everyone also gets 2 HDB homes in different estates, paid from that money. Roll two dice and move around the island.</li><li>Land on unowned property to buy it. Others pay you rent when they land on yours.</li><li>Unowned squares show their price. Owned ones show a tag in the owner's colour with the rent you pay there.</li><li>Every 3 rounds a breaking news headline hits, with a kopitiam rumour one round before. It can pay or charge everyone, or double or halve rents for some areas for 3 rounds.</li><li>Kopi Talk sometimes brings a lobang: put money in for a chance at a big payout, or play safe. Your choice.</li><li>Once in a blue moon, something wild happens: an en bloc jackpot, Ah Gong's inheritance, a circuit breaker or a property bubble.</li><li>Own a whole colour set to double the rent and build storeys (up to 4, then a Tower). Build evenly.</li><li>Pass Payday to collect ${fmt(H.PAYDAY)} and a power-up, if you're not holding one: Grab Shortcut (+3 steps), Rent Shield (skip your next rent) or Taxman Visit (the richest other player pays you up to $1M). The further behind you are, the better your odds of the Taxman.</li><li>Hawker Centre: pick 1 of 3 ang baos.</li><li>Once every lap you can tap Pick 1 of 2 rolls: you roll twice and choose where to land.</li><li>Sabotage cards come from Payday, Kopi Talk and Ang Bao. Hold up to 2. Complain to MP stops a player's rent for a round, MRT Breakdown cancels their next roll, Report to IRAS taxes the richest player, Call Your Father pays you $1M, and Mother's Slipper blocks the next sabotage played on you.</li><li>MRT lines pay more the more lines you own. Senoko and Marina Barrage charge by the dice roll.</li><li>Kena ICT sends you to Tekong. Roll doubles, pay ${fmt(H.BAIL)} or use an exemption letter to book out. Three doubles in a row also sends you there.</li><li>Short of cash? Sell storeys or mortgage property. Can't pay at all? Bankrupt, GG.</li><li>Trade anytime on your turn. If a bot names a price, you can pay it, offer less, or walk away. Bots may offer you deals too.</li><li>With a round limit, the last round is the Final round: landing rent is doubled. The richest player (cash plus property) wins when time is up.</li><li>The GitHub version counts how many games are played, with no names and no cookies.</li></ul>`;
+  return `<ul class="rules"><li>Everyone starts with ${fmt(H.START_CASH)}. With the BTO Ballot on, everyone also gets 2 HDB homes in different estates, paid from that money. Roll two dice and move around the island.</li><li>Land on unowned property to buy it. Others pay you rent when they land on yours. If you pass, it goes to auction: everyone takes turns to raise the bid or drop out, and the top bid wins.</li><li>Every character has a small power, like collecting 10% more rent or buying 10% cheaper. You see it when you pick a character.</li><li>Chaos Mode: news every 2 rounds, wild events three times as often, and everyone starts with a sabotage card and gets one at every Payday.</li><li>Daily challenge: the same starting board for everyone today. Beat your best score.</li><li>Unowned squares show their price. Owned ones show a tag in the owner's colour with the rent you pay there.</li><li>Every 3 rounds a breaking news headline hits, with a kopitiam rumour one round before. It can pay or charge everyone, or double or halve rents for some areas for 3 rounds.</li><li>Kopi Talk sometimes brings a lobang: put money in for a chance at a big payout, or play safe. Your choice.</li><li>Once in a blue moon, something wild happens: an en bloc jackpot, Ah Gong's inheritance, a circuit breaker or a property bubble.</li><li>Own a whole colour set to double the rent and build storeys (up to 4, then a Tower). Build evenly.</li><li>Pass Payday to collect ${fmt(H.PAYDAY)} and a power-up, if you're not holding one: Grab Shortcut (+3 steps), Rent Shield (skip your next rent) or Taxman Visit (the richest other player pays you up to $1M). The further behind you are, the better your odds of the Taxman.</li><li>Hawker Centre: pick 1 of 3 ang baos.</li><li>Once every lap you can tap Pick 1 of 2 rolls: you roll twice and choose where to land.</li><li>Sabotage cards come from Payday, Kopi Talk and Ang Bao. Hold up to 2. Complain to MP stops a player's rent for a round, MRT Breakdown cancels their next roll, Report to IRAS taxes the richest player, Call Your Father pays you $1M, and Mother's Slipper blocks the next sabotage played on you.</li><li>MRT lines pay more the more lines you own. Senoko and Marina Barrage charge by the dice roll.</li><li>Kena ICT sends you to Tekong. Roll doubles, pay ${fmt(H.BAIL)} or use an exemption letter to book out. Three doubles in a row also sends you there.</li><li>Short of cash? Sell storeys or mortgage property. Can't pay at all? Bankrupt, GG.</li><li>Trade anytime on your turn. If a bot names a price, you can pay it, offer less, or walk away. Bots may offer you deals too.</li><li>With a round limit, the last round is the Final round: landing rent is doubled. The richest player (cash plus property) wins when time is up.</li><li>The GitHub version counts how many games are played, with no names and no cookies.</li></ul>`;
 }
 const HOWTO = [
   { ic: 'die', h: 'Roll and move', t: 'Tap Roll. Your piece walks around Singapore.' },
@@ -1123,8 +1147,8 @@ function gameOver() {
   const capFor = (r, n) => r.p.out ? 'Bankrupt, GG' : n === 0 ? CAP[0] : n === rank.length - 1 ? CAP[3] : CAP[Math.min(n, 2)];
   const steps = rank.length, gap = 0.55, roll = gap * (steps - 1) + 0.9;
   soft(false);
-  openModal(`<div class="sheet over" style="max-width:440px;text-align:center"><div class="kingtok" style="width:70px;height:70px;margin:0 auto">${Art.token(w.token)}</div><h2 class="ovh"><span class="wait">And the richest one is...</span><span class="won">${esc(H.say(w.name, 'win'))}!</span></h2><div class="list">${rank.map((r, n) => `<div class="li rv" style="border-left-color:${r.p.color};animation-delay:${(n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2)}s"><div class="t" style="text-align:left"><b>${n + 1}. ${esc(r.p.name)}</b><small>${capFor(r, n)}${r.p.out ? '' : ' · worth ' + fmt(r.v)}</small>${r.p.out ? '' : `<small class="breakdown">${fmt(r.p.cash)} cash + ${fmt(r.v - r.p.cash)} property${S.steady ? ' · Lease earnings ' + fmt(r.p.leases || 0) : ''}</small>`}</div></div>`).join('')}</div>${awardsHTML(roll + 0.6)}<div class="tallywrap rv" style="animation-delay:${(roll + 1.8).toFixed(2)}s">${tallyHTML(S.players.map((p) => p.name), w.name)}</div><div class="row" style="justify-content:center"><button class="big" id="again">Rematch</button><button class="alt" id="set">Change players</button></div></div>`, (m) => {
-    $('#again', m).onclick = () => { closeModal(); track('rematch', 'Rematch'); startGame(lastCfg); };
+  openModal(`<div class="sheet over" style="max-width:440px;text-align:center"><div class="kingtok" style="width:70px;height:70px;margin:0 auto">${Art.token(w.token)}</div><h2 class="ovh"><span class="wait">And the richest one is...</span><span class="won">${esc(H.say(w.name, 'win'))}!</span></h2><div class="list">${rank.map((r, n) => `<div class="li rv" style="border-left-color:${r.p.color};animation-delay:${(n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2)}s"><div class="t" style="text-align:left"><b>${n + 1}. ${esc(r.p.name)}</b><small>${capFor(r, n)}${r.p.out ? '' : ' · worth ' + fmt(r.v)}</small>${r.p.out ? '' : `<small class="breakdown">${fmt(r.p.cash)} cash + ${fmt(r.v - r.p.cash)} property${S.steady ? ' · Lease earnings ' + fmt(r.p.leases || 0) : ''}</small>`}</div></div>`).join('')}</div>${awardsHTML(roll + 0.6)}${dailyResult()}<div class="tallywrap rv" style="animation-delay:${(roll + 1.8).toFixed(2)}s">${tallyHTML(S.players.map((p) => p.name), w.name)}</div><div class="row" style="justify-content:center"><button class="big" id="again">Rematch</button><button class="alt" id="set">Change players</button></div></div>`, (m) => {
+    $('#again', m).onclick = () => { closeModal(); track('rematch', 'Rematch'); if (lastCfg && lastCfg.daily) startDaily(lastCfg.players.map((p) => ({ name: p.name, kind: p.kind, token: p.token }))); else startGame(lastCfg); };
     $('#set', m).onclick = () => { closeModal(); S = null; setup(); };
     Snd.drumroll(roll);
     for (let n = steps - 1; n > 0; n--) setTimeout(() => Snd.reveal(), gap * (steps - 1 - n) * 1000);
@@ -1150,7 +1174,7 @@ let lastCfg = null;
 function charSheet(seats, k, done) {
   const who = (seats[k].name || '').trim() || 'Player ' + (k + 1);
   const taken = (i) => seats.findIndex((x, j) => j !== k && x.kind !== 'off' && x.token === i);
-  const card = (i) => { const t = Art.TOKENS[i], o = taken(i); return `<button class="cc${i === seats[k].token ? ' on' : ''}" data-c="${i}"${o >= 0 ? ' disabled' : ''}><span class="ct">${Art.token(i)}</span><b>${esc(t.name)}</b><small>${o >= 0 ? 'Taken by ' + esc((seats[o].name || '').trim() || 'Player ' + (o + 1)) : esc(t.line)}</small></button>`; };
+  const card = (i) => { const t = Art.TOKENS[i], o = taken(i); return `<button class="cc${i === seats[k].token ? ' on' : ''}" data-c="${i}"${o >= 0 ? ' disabled' : ''}><span class="ct">${Art.token(i)}</span><b>${esc(t.name)}</b><small>${o >= 0 ? 'Taken by ' + esc((seats[o].name || '').trim() || 'Player ' + (o + 1)) : esc(t.line)}</small>${prefs.powers && H.POWERS[i] ? `<em class="pow">${esc(H.POWERS[i].name)}: ${esc(H.POWERS[i].text)}</em>` : ''}</button>`; };
   const grp = (v, label) => `<div class="cg">${label}</div><div class="cgrid">${Art.TOKENS.map((t, i) => t.vibe === v ? card(i) : '').join('')}</div>`;
   soft(true);
   openModal(`<div class="sheet chars"><h2>Pick a character for ${esc(who)}</h2>${grp('cute', 'Cute')}${grp('cool', 'Cool')}<div class="row" style="justify-content:center"><button class="alt" id="cx">Done</button></div></div>`, (m) => {
@@ -1179,8 +1203,12 @@ function setup() {
     <button class="ghost endless${prefs.len == 0 ? ' on' : ''}" data-len="0">${prefs.len == 0 ? 'No round limit: play till one player is left' : 'Or play with no round limit'}</button>
     ${prefs.len ? `<label class="steady"><input type="checkbox" id="steady" ${prefs.steady ? 'checked' : ''}><span><b>Steady rent</b><small>Earn cash from homes every round. Collect 35% less when rivals land on buildings of 3 storeys or more.</small></span></label>` : ''}
     <label class="steady"><input type="checkbox" id="ballot" ${prefs.ballot ? 'checked' : ''}><span><b>BTO Ballot start</b><small>Everyone starts with 2 HDB homes, so deals start from round 1.</small></span></label>
+    <label class="steady"><input type="checkbox" id="auctions" ${prefs.auctions ? 'checked' : ''}><span><b>Auctions</b><small>When someone passes on a place, everyone bids for it.</small></span></label>
+    <label class="steady"><input type="checkbox" id="powers" ${prefs.powers ? 'checked' : ''}><span><b>Character powers</b><small>Each character has a small special power.</small></span></label>
+    <label class="steady chaos"><input type="checkbox" id="chaos" ${prefs.chaos ? 'checked' : ''}><span><b>Chaos Mode</b><small>News every 2 rounds, more wild events, sabotage cards for everyone.</small></span></label>
     <div class="opt">Bots <select id="sty"><option value="kiasu"${prefs.style === 'kiasu' ? ' selected' : ''}>Kiasu (buy everything)</option><option value="chill"${prefs.style === 'chill' ? ' selected' : ''}>Chill (keep more cash)</option></select></div>
-    <div class="row"><button class="big" id="go">${prefs.len == 10 ? 'Start quick game' : prefs.len == 0 ? 'Start, no limit' : prefs.len == 25 ? 'Start full game' : 'Start'}</button><button class="ghost" id="rules">How to play</button></div></div></div>`;
+    <div class="row"><button class="big" id="go">${prefs.len == 10 ? 'Start quick game' : prefs.len == 0 ? 'Start, no limit' : prefs.len == 25 ? 'Start full game' : 'Start'}</button><button class="ghost" id="rules">How to play</button></div>
+    <button class="daily" id="daily"><b>Daily challenge</b><small>${dailyLine()}</small></button></div></div>`;
     const hero = $('.hero', el);
     hero.innerHTML = `<svg viewBox="0 0 400 160" aria-hidden="true" style="background:linear-gradient(#ffe9b0,#ffd27a)">${Art.skyline().replace(/^<svg[^>]*>/, '<g transform="scale(.34) translate(0 270)">').replace('</svg>', '</g>')}${seats.map((s, k) => `<g transform="translate(${40 + k * 84} ${18 + (k % 2) * 16}) scale(1.6)">${Art.TOKENS[s.token].g}</g>`).join('')}</svg>`;
     el.querySelectorAll('[data-k]').forEach((t) => t.onclick = () => { Snd.click(); charSheet(seats, +t.dataset.k, draw); });
@@ -1191,6 +1219,11 @@ function setup() {
     if (steady) steady.onchange = () => { prefs.steady = steady.checked; };
     const bal = $('#ballot', el);
     if (bal) bal.onchange = () => { prefs.ballot = bal.checked; };
+    $('#auctions', el).onchange = (e) => { prefs.auctions = e.target.checked; };
+    $('#powers', el).onchange = (e) => { prefs.powers = e.target.checked; draw(); };
+    $('#chaos', el).onchange = (e) => { prefs.chaos = e.target.checked; };
+    const dly = $('#daily', el);
+    if (dly) dly.onclick = () => { prefs.seats = seats; store.set(PREFS, prefs); startDaily(seats); };
     $('#sty', el).onchange = (e) => { prefs.style = e.target.value; };
     $('#rules', el).onclick = () => showHowTo();
     const rt = $('#rtally', el);
@@ -1204,11 +1237,43 @@ function setup() {
       startGame({
         players: seats.map((s, k) => ({ ...s, color: COLORS[k] })).filter((s) => s.kind !== 'off').map((s, k) => ({ name: (s.name || '').trim() || 'Player ' + (k + 1), kind: s.kind, token: s.token, color: s.color })),
         maxRounds: prefs.len, steady: prefs.steady, botStyle: prefs.style, ballot: prefs.ballot,
+        auctions: prefs.auctions, powers: prefs.powers, chaos: prefs.chaos,
       });
     };
   }
   draw();
 }
+// ---------------- Daily challenge ----------------
+const DAILY = 'huat.daily.v1';
+function todayKey() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function dailyBest() { const b = store.get(DAILY) || {}; return b[todayKey()] || 0; }
+function dailyLine() { const b = dailyBest(); return 'Same board for everyone today. Quick game vs 3 bots.' + (b ? ' Your best today: ' + fmt(b) + '.' : ''); }
+function startDaily(seats) {
+  const key = todayKey(), seed = +key.replace(/-/g, '');
+  const me = seats.find((x) => x.kind === 'human') || seats[0];
+  const pool = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].filter((t) => t !== me.token);
+  const bots = [], names = ['Ah Beng', 'Auntie Mei', 'Uncle Lim'];
+  for (let n = 0, x = seed; bots.length < 3; n++) { x = (x * 48271) % 2147483647; const t = pool[x % pool.length]; if (!bots.includes(t)) bots.push(t); }
+  const cfg = {
+    players: [{ name: (me.name || '').trim() || 'You', kind: 'human', token: me.token, color: COLORS[0] }].concat(bots.map((t, k) => ({ name: names[k], kind: 'bot', token: t, color: COLORS[k + 1] }))),
+    maxRounds: 10, botStyle: 'kiasu', ballot: true, auctions: true, powers: true, chaos: (seed % 7) === 0, daily: key,
+  };
+  lastCfg = cfg; FEED = []; TIPS_SEEN = new Set();
+  S = H.newGame(cfg, seed);
+  track('start-daily', 'Daily challenge');
+  $('#setup').style.display = 'none';
+  begin();
+}
+function dailyResult() {
+  if (!S || !S.daily) return '';
+  const me = S.players.findIndex((p) => p.kind === 'human'); if (me < 0) return '';
+  const score = S.players[me].out ? 0 : H.netWorth(S, me);
+  const all = store.get(DAILY) || {}, prev = all[S.daily] || 0;
+  if (!S.dailySaved) { S.dailySaved = true; if (score > prev) { all[S.daily] = score; store.set(DAILY, all); } }
+  const best = Math.max(prev, score);
+  return `<div class="dailyRes"><b>Daily challenge score: ${fmt(score)}</b><small>${score > prev && prev ? 'New best today! Old best ' + fmt(prev) + '.' : score >= best ? 'Your best today.' : 'Your best today: ' + fmt(best) + '.'} A new board comes tomorrow.</small></div>`;
+}
+
 // Anonymous play counts (GoatCounter, no cookies, no names). Only on the GitHub site.
 const STATS_ON = /(^|\.)github\.io$/.test(location.hostname);
 if (STATS_ON) {
@@ -1238,7 +1303,7 @@ function begin() {
   renderAll(); placeAll();
   if (S.ballot && !S.turns && !S.ballotShown) { S.ballotShown = true; save(); ballotSheet(begin); return; }
   if (!S.turns && S.phase === 'roll' && !S.dice[0]) msg(isHuman(S.turn) ? 'Tap Roll to start!' : S.players[S.turn].name + ' starts.');
-  if (!lastCfg) lastCfg = { players: S.players.map((p) => ({ name: p.name, kind: p.kind, token: p.token, color: p.color })), maxRounds: S.maxRounds, steady: S.steady, botStyle: S.botStyle, ballot: !!S.ballot };
+  if (!lastCfg) lastCfg = { players: S.players.map((p) => ({ name: p.name, kind: p.kind, token: p.token, color: p.color })), maxRounds: S.maxRounds, steady: S.steady, botStyle: S.botStyle, ballot: !!S.ballot, auctions: !!S.auctions, powers: !!S.powers, chaos: !!S.chaos, daily: S.daily || null };
   next();
 }
 
@@ -1257,7 +1322,7 @@ function gambleSheet() {
   if (!S || S.phase !== 'gamble' || !S.gamble || modal.classList.contains('show')) return;
   const g = S.gamble, c = H.KOPI[g.idx], pl = S.players[g.p];
   soft(false);
-  openModal(`<div class="cardbox kopi lobang">${Art.svg(Art.ICON.kopi())}<h3>${esc(c.title)}</h3><p>${humans() > 1 ? '<b>' + esc(pl.name) + ':</b> ' : ''}${esc(c.text)}</p><p class="odds">Cost ${fmt(g.cost)} · Win ${fmt(g.prize)} · Cash ${fmt(pl.cash)}</p><div class="row"><button class="big" id="yes">${esc(c.yes)}</button><button class="alt" id="no">${esc(c.no)}</button></div></div>`, (m) => {
+  openModal(`<div class="cardbox kopi lobang">${Art.svg(Art.ICON.kopi())}<h3>${esc(c.title)}</h3><p>${humans() > 1 ? '<b>' + esc(pl.name) + ':</b> ' : ''}${esc(c.text)}</p><p class="odds">Cost ${fmt(g.cost)}${g.half ? ' (half price, Kopitiam Insider)' : ''} · Win ${fmt(g.prize)} · Cash ${fmt(pl.cash)}</p><div class="row"><button class="big" id="yes">${esc(c.yes)}</button><button class="alt" id="no">${esc(c.no)}</button></div></div>`, (m) => {
     $('#yes', m).onclick = () => { closeModal(); act(H.gamble, true); };
     $('#no', m).onclick = () => { closeModal(); act(H.gamble, false); };
   });
@@ -1268,6 +1333,40 @@ async function botGambleShow(e) {
   openModal(`<div class="cardbox kopi lobang">${Art.svg(Art.ICON.kopi())}<h3>${esc(c.title)}</h3><p><b>${esc(S.players[e.p].name)}:</b> ${esc(c.text)}</p><p class="odds">${esc(S.players[e.p].name)} is thinking...</p></div>`);
   await W(2600);
   if (modal.classList.contains('show') && $('.lobang', modal)) closeModal();
+}
+
+// ---------------- Auctions ----------------
+function aucBody(note) {
+  const a = S.auc; if (!a) return '';
+  const q = H.SQ[a.i];
+  const lead = a.lead >= 0 ? S.players[a.lead] : null;
+  return `<div class="aucHead"><div class="pic">${Art.sqIcon(q, H)}</div><div><h2>${esc(q.name)}</h2><small>List price ${fmt(q.price)}</small></div></div>
+    <div class="aucBid"><small>Top bid</small><b>${a.bid ? fmt(a.bid) : 'No bids yet'}</b>${lead ? `<span class="lead" style="--pc:${lead.color}">${Art.token(lead.token)}${esc(lead.name)}</span>` : ''}</div>
+    <div class="aucWho">${a.in.map((p) => `<span class="${p === a.in[a.at] ? 'now' : ''}" style="--pc:${S.players[p].color}">${Art.token(S.players[p].token)}</span>`).join('')}</div>${note || ''}`;
+}
+function aucShow() {
+  if (!S || !S.auc) return;
+  const box = $('.aucSheet', modal);
+  if (box && box.dataset.live === '1') { box.innerHTML = '<div class="aucLive">' + aucBody() + '</div>'; box.dataset.live = '1'; return; }
+  if (modal.classList.contains('show')) return;
+  soft(true);
+  openModal(`<div class="sheet aucSheet" data-live="1"><div class="aucLive">${aucBody()}</div></div>`);
+}
+function aucClose() { const box = $('.aucSheet', modal); if (box) closeModal(); }
+function auctionSheet() {
+  if (!S || S.phase !== 'auction') return;
+  const k = H.aucBidder(S), pl = S.players[k], a = S.auc;
+  if (!isHuman(k)) return;
+  const live = $('.aucSheet', modal); if (live) closeModal();
+  if (modal.classList.contains('show')) return;
+  const can = (x) => pl.cash >= a.bid + x;
+  soft(false);
+  openModal(`<div class="sheet aucSheet"><h3 class="aucTitle">Auction${humans() > 1 ? ' · ' + esc(pl.name) + "'s turn" : ''}</h3>${aucBody(`<p class="aucCash">You have ${fmt(pl.cash)}</p>`)}
+    <div class="row aucBtns"><button class="go" id="a1"${can(H.AUC_STEP) ? '' : ' disabled'}>Bid ${fmt(a.bid + H.AUC_STEP)}</button><button class="go" id="a5"${can(500) ? '' : ' disabled'}>Bid ${fmt(a.bid + 500)}</button><button class="alt" id="aout">Drop out</button></div></div>`, (m) => {
+    $('#a1', m).onclick = () => { Snd.click(); closeModal(); act(H.aucBid, H.AUC_STEP); };
+    $('#a5', m).onclick = () => { Snd.click(); closeModal(); act(H.aucBid, 500); };
+    $('#aout', m).onclick = () => { Snd.click(); closeModal(); act(H.aucBid, 0); };
+  });
 }
 
 // ---------------- Faces ----------------

@@ -26,6 +26,7 @@ async function drive(win, doc, maxSteps = 6000, choose = {}) {
     const m = doc.querySelector('#modal.show');
     if (m) {
       const id = (s) => m.querySelector(s);
+      if (id('#aout')) { if (steps % 3 === 0 && id('#a1') && !id('#a1').disabled) id('#a1').click(); else id('#aout').click(); continue; }
       if (id('#yes') || id('#no')) { if (id('#yes') && !id('#yes').disabled && steps % 3) { id('#yes').click(); buys++; } else id('#no').click(); continue; }
       if (id('.cardbox #ok')) { id('#ok').click(); cards++; continue; }
       if (id('#ok')) { id('#ok').click(); continue; }

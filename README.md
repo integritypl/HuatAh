@@ -14,7 +14,14 @@ Tick **Steady rent** on the setup screen for a 10- or 25-round game. Leave it of
 
 Each round ends with a bank payment to every player for their unmortgaged homes. The payment is based on list price, rounded to the nearest $10k per home. A single property earns 1%, a complete set earns 2%, one to four storeys earn 3–6%, and a tower earns 8%. Buildings of three storeys or more charge about 35% less landing rent. News and final-round multipliers affect landing rent only.
 
-### What's new in 1.3
+### What's new in 1.4
+
+- **Auctions:** when someone passes on a place, everyone bids for it (turn off on the start screen).
+- **Character powers:** each of the 12 characters has one small power, shown when you pick them.
+- **Chaos Mode:** news every 2 rounds, three times the wild events, and a sabotage card for everyone at the start.
+- **Daily challenge:** one board a day, 10 rounds against 3 bots, with your best score for the day kept.
+
+## What's new in 1.3
 
 - **Haggle with bots:** when a bot names a price, pay it, offer less, or walk away. Offer less and the bot may take it, or come back with a final middle price.
 - **Pick 1 of 2 rolls:** once every lap, roll twice and choose where to land. It comes back each time you pass Payday.

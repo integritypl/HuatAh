@@ -35,6 +35,7 @@ async function drive(win, doc, maxSteps = 6000, choose = {}) {
       if (id('#pr')) { id('#pr').click(); continue; }
       if (id('#cb')) { const r = id('#cr'); if (r && !r.disabled) { r.value = String(Math.min(+r.max, (steps % 4) * 300)); r.dispatchEvent(new win.Event('input')); } id('#cb').click(); coe++; continue; }
       if (id('#sg')) { (steps % 2 && !id('#sg').disabled ? id('#sg') : id('#sw')).click(); stalls++; continue; }
+      if (id('#twoGo')) { id(steps % 3 ? '#twoGo' : '#twoNo').click(); continue; }
       if (id('[data-ang]')) { const bs = [...m.querySelectorAll('[data-ang]')].filter((b) => !b.disabled); if (bs.length) { bs[steps % bs.length].click(); picks++; } continue; }
       if (id('#y') && id('#n')) { (steps % 2 ? id('#y') : id('#n')).click(); deals++; continue; }
       if (id('#pay')) { debts++; if (!id('#pay').disabled) id('#pay').click(); else if (debts % 2) id('#auto').click(); else id('#gg').click(); continue; }

@@ -22,6 +22,7 @@ async function step(p,step,opt={}){
   if(id('#ok')){id('#ok').click();return;}
   if(id('#cb')){const r=id('#cr');if(r&&!r.disabled){r.value=String(Math.min(+r.max,(step%4)*400));r.dispatchEvent(new p.win.Event('input'));}id('#cb').click();stat.coe=(stat.coe||0)+1;return;}
   if(id('#sg')){(step%2&&!id('#sg').disabled?id('#sg'):id('#sw')).click();stat.stall=(stat.stall||0)+1;return;}
+  if(id('#twoGo')){id('#twoGo').click();return;}
   if(id('[data-ang]')){const bs=[...m.querySelectorAll('[data-ang]')].filter(b=>!b.disabled);if(bs.length)bs[0].click();return;}
   if(id('[data-r]')){id('[data-r]').click();return;}
   if(id('#y')&&id('#n')){(step%2?id('#y'):id('#n')).click();stat.deals++;return;}

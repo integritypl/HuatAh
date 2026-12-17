@@ -480,7 +480,7 @@ function renderActs() {
       msg(S.again ? 'Doubles! Roll again.' : (humans() > 1 ? p.name + ', tap Roll' : 'Your turn, tap Roll'));
       b(S.again ? 'Roll again' : 'Roll', () => act(H.roll), 'big go', false, 'roll', IC_DIE);
       if (p.item && p.item !== 'shield') b('Use ' + H.ITEMS[p.item].name, () => act(H.useItem), 'sm item', false, 'item');
-      if ((p.pick2 || p.coe > 0) && !p.stall && !S.again) b(p.pick2 ? 'Pick 1 of 2 rolls' : 'COE pick 1 of 2 (' + p.coe + ')', () => { act(H.rollTwo); }, 'sm two', false, 'two', IC_DIE);
+      if ((p.pick2 || p.coe > 0) && !p.stall && !S.again) b(p.pick2 ? 'Pick 1 of 2 rolls' : 'COE pick 1 of 2 (' + p.coe + ')', twoInfo, 'sm two', false, 'two', IC_DIE);
     }
     sabBtn(p);
     extras();
@@ -1573,6 +1573,7 @@ function coeSheet() {
     let v = Math.min(cap, Math.round(cap * 0.2 / H.COE_STEP) * H.COE_STEP);
     soft(false);
     openModal(`<div class="sheet coeSheet"><h3>COE bidding war${humans() > 1 ? ' \u00b7 ' + esc(pl.name) : ''}</h3><p>Bid in secret. Top bid pays and wins <b>${H.COE_PRIZE} Pick 1 of 2 rolls</b>. Everyone else pays nothing.</p>
+      <div class="coeWhat"><b>What is Pick 1 of 2 rolls?</b> On your turn you roll the dice twice, see where each roll lands you, and choose the better one. Dodge big rent or land on the place you want. You can use one on each of your next ${H.COE_PRIZE} turns.</div>
       <div class="coeAmt" id="cv">${fmt(v)}</div><input type="range" id="cr" min="0" max="${cap}" step="${H.COE_STEP}" value="${v}" aria-label="Your bid"${cap ? '' : ' disabled'}>
       <p class="hintc">You have ${fmt(pl.cash)}. Most you can bid: ${fmt(cap)}.</p>
       <div class="row"><button class="go" id="cb">Seal bid</button><button class="alt" id="coePass">Pass (bid $0)</button></div></div>`, (m) => {
@@ -1637,11 +1638,22 @@ function rollOutcome(pk, d) {
 function choiceHTML(pk, opts, picked) {
   return `<div class="twoRolls">${opts.map((d, j) => { const r = rollOutcome(pk, d); return `<button class="rollOpt${picked == null ? '' : j === picked ? ' mine' : ' other'}" data-r="${j}"${picked == null ? '' : ' disabled'}><span class="dd">${Art.die(d[0])}${Art.die(d[1])}</span><b>${r.sum} to ${esc(r.name)}</b><small>${esc(r.note || 'Safe square')}</small></button>`; }).join('')}</div>`;
 }
+function twoInfo() {
+  const p = S.players[S.turn], left = p.coe > 0 ? p.coe : 0;
+  soft(true);
+  openModal(`<div class="sheet choiceSheet twoInfo"><h2>Pick 1 of 2 rolls</h2><p>Roll the dice twice, see where each roll would land you, then choose the one you want. Handy for dodging big rent or landing on a place you want.</p>
+    <p class="hintc">${left ? 'You have ' + left + ' left from the COE bidding war.' : 'You get one each lap around the board.'} Using it now uses one up.</p>
+    <div class="row"><button class="go" id="twoGo">Roll twice now</button><button class="alt" id="twoNo">Not now</button></div></div>`, (m) => {
+    $('#twoGo', m).onclick = () => { Snd.click(); closeModal(); act(H.rollTwo); };
+    $('#twoNo', m).onclick = () => { Snd.click(); closeModal(); };
+  });
+}
 function chooseSheet() {
   if (!S || S.phase !== 'choose' || !S.choice || modal.classList.contains('show')) return;
-  soft(false);
-  openModal(`<div class="sheet choiceSheet"><h2>Pick 1 of 2 rolls</h2><p>You get one of these each lap. Choose where to land.</p>${choiceHTML(S.turn, S.choice)}</div>`, (m) => {
+  soft(true);
+  openModal(`<div class="sheet choiceSheet"><h2>Pick 1 of 2 rolls</h2><p>Tap the roll you want to use.</p>${choiceHTML(S.turn, S.choice)}<button class="seeB" id="seeB">See the board first</button></div>`, (m) => {
     m.querySelectorAll('[data-r]').forEach((b) => b.onclick = () => { Snd.click(); closeModal(); act(H.chooseRoll, +b.dataset.r); });
+    $('#seeB', m).onclick = () => { Snd.click(); closeModal(); msg('Tap See both rolls when you are ready to pick'); };
   });
 }
 async function botChoiceShow(e) {

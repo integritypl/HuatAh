@@ -9,7 +9,7 @@ d.querySelector('#setup #go').click();await sleep(80);
 const S=K.S;const btns=()=>[...d.querySelectorAll('#acts button')].map(b=>b.textContent.trim());
 console.log('turn',S.turn,'phase',S.phase,'buttons:',btns().join(' | '));
 // ---- pick 1 of 2
-d.querySelector('#acts [data-k="two"]').click();await sleep(400);
+d.querySelector('#acts [data-k="two"]').click();await sleep(100);d.querySelector('#twoGo').click();await sleep(400);
 let m=d.querySelector('#modal.show');
 console.log('choice sheet:',m&&m.querySelector('h2').textContent,'| options:',m&&[...m.querySelectorAll('.rollOpt')].map(x=>x.textContent.replace(/\s+/g,' ').trim()).join(' / '));
 const want=S.choice[1];m.querySelectorAll('.rollOpt')[1].click();

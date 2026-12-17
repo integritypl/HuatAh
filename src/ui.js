@@ -14,7 +14,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let S = null;               // engine state
 let disp = { cash: [], pos: [] };
 let busy = false, botTimer = 0;
-let prefs = Object.assign({ sound: true, speed: 1, seats: null, len: 10, style: 'kiasu', tips: true, tut: 0 }, store.get(PREFS) || {});
+let prefs = Object.assign({ sound: true, speed: 1, seats: null, len: 25, style: 'kiasu', tips: true, tut: 0 }, store.get(PREFS) || {});
 let L = { cs: 42, cw: 42, ch: 42, land: true };
 const W = (ms) => sleep(ms / prefs.speed);
 
@@ -847,15 +847,20 @@ function setup() {
   function draw() {
     el.innerHTML = `<div class="wrap"><div><h1>Huat Ah!</h1><div class="sub">The Singapore property game. BTO to GCB, one dice roll at a time.</div><div class="hero"></div>${saved ? '<button class="big" id="resume" style="width:100%;margin-top:8px">Continue last game</button>' : ''}</div>
     <div><div style="font:800 18px 'Baloo 2'">Players</div>${seats.map((s, k) => `<div class="seat" style="border-left:6px solid ${COLORS[k]}${s.kind === 'off' ? ';opacity:.55' : ''}"><div class="tk" data-k="${k}" title="Change token">${Art.token(s.token)}</div><input data-n="${k}" maxlength="12" value="${esc(s.name)}" aria-label="Name"><select data-s="${k}" aria-label="Who plays"><option value="human"${s.kind === 'human' ? ' selected' : ''}>Person</option><option value="bot"${s.kind === 'bot' ? ' selected' : ''}>Bot</option>${k > 1 ? `<option value="off"${s.kind === 'off' ? ' selected' : ''}>Off</option>` : ''}</select></div>`).join('')}
-    <div class="opt">Length <select id="len"><option value="10"${prefs.len == 10 ? ' selected' : ''}>Quick, 10 rounds</option><option value="15"${prefs.len == 15 ? ' selected' : ''}>Short, 15 rounds</option><option value="25"${prefs.len == 25 ? ' selected' : ''}>Standard, 25 rounds</option><option value="0"${prefs.len == 0 ? ' selected' : ''}>Till last one standing</option></select></div>
+    <div style="font:800 18px 'Baloo 2';margin-top:6px">How long?</div>
+    <div class="lens" role="radiogroup" aria-label="Game length">
+      <button class="lenb${prefs.len == 10 ? ' on' : ''}" data-len="10" role="radio" aria-checked="${prefs.len == 10}"><b>Quick game</b><small>10 rounds. Fast, for a short sit-down.</small></button>
+      <button class="lenb${prefs.len == 25 ? ' on' : ''}" data-len="25" role="radio" aria-checked="${prefs.len == 25}"><b>Full game</b><small>25 rounds. More time to build condos and landed into towers.</small></button>
+    </div>
+    <button class="ghost endless${prefs.len == 0 ? ' on' : ''}" data-len="0">${prefs.len == 0 ? 'No round limit: play till one player is left' : 'Or play with no round limit'}</button>
     <div class="opt">Bots <select id="sty"><option value="kiasu"${prefs.style === 'kiasu' ? ' selected' : ''}>Kiasu (buy everything)</option><option value="chill"${prefs.style === 'chill' ? ' selected' : ''}>Chill (keep more cash)</option></select></div>
-    <div class="row"><button class="big" id="go">Start</button><button class="ghost" id="rules">How to play</button></div></div></div>`;
+    <div class="row"><button class="big" id="go">${prefs.len == 10 ? 'Start quick game' : prefs.len == 0 ? 'Start, no limit' : prefs.len == 25 ? 'Start full game' : 'Start'}</button><button class="ghost" id="rules">How to play</button></div></div></div>`;
     const hero = $('.hero', el);
     hero.innerHTML = `<svg viewBox="0 0 400 160" aria-hidden="true" style="background:linear-gradient(#ffe9b0,#ffd27a)">${Art.skyline().replace(/^<svg[^>]*>/, '<g transform="scale(.34) translate(0 270)">').replace('</svg>', '</g>')}${seats.map((s, k) => `<g transform="translate(${40 + k * 84} ${18 + (k % 2) * 16}) scale(1.6)">${Art.TOKENS[s.token].g}</g>`).join('')}</svg>`;
     el.querySelectorAll('[data-k]').forEach((t) => t.onclick = () => { const k = +t.dataset.k; let n = seats[k].token; do { n = (n + 1) % Art.TOKENS.length; } while (seats.some((s, j) => j !== k && s.token === n)); seats[k].token = n; Snd.click(); draw(); });
     el.querySelectorAll('[data-n]').forEach((t) => t.oninput = () => { seats[+t.dataset.n].name = t.value; });
     el.querySelectorAll('[data-s]').forEach((t) => t.onchange = () => { seats[+t.dataset.s].kind = t.value; draw(); });
-    $('#len', el).onchange = (e) => { prefs.len = +e.target.value; };
+    el.querySelectorAll('[data-len]').forEach((t) => t.onclick = () => { prefs.len = +t.dataset.len; Snd.click(); draw(); });
     $('#sty', el).onchange = (e) => { prefs.style = e.target.value; };
     $('#rules', el).onclick = () => showHowTo();
     const r = $('#resume', el);

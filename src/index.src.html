@@ -269,6 +269,14 @@ details.more summary{cursor:pointer;font-weight:700;color:#7a0010;margin:4px 0}
 #tip{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 10px);transform:translate(-50%,-140%);max-width:min(92vw,460px);display:flex;gap:8px;align-items:center;background:#fffdf5;border:2px solid #f6c343;border-radius:14px;padding:8px 12px;box-shadow:0 8px 24px #0004;z-index:45;font-size:15px;line-height:1.3;transition:transform .35s cubic-bezier(.2,1.4,.4,1);pointer-events:auto}
 #tip.show{transform:translate(-50%,0)}
 #tip i{flex:none;font-style:normal;font:800 12px 'Baloo 2',sans-serif;background:#f6c343;color:#7a0010;border-radius:8px;padding:2px 7px;text-transform:uppercase}
+
+.lens{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 4px}
+.lenb{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;padding:10px 12px;border-radius:14px;border:3px solid #e8cf8f;background:#fffaf0;color:#5a2a00;cursor:pointer}
+.lenb b{font:800 18px/1.1 'Baloo 2',sans-serif;color:#7a0010}.lenb small{font-size:13px;line-height:1.25}
+.lenb.on{border-color:#c8102e;background:#ffe9b0;box-shadow:0 0 0 2px #c8102e33}
+.lenb.on b::before{content:'\2713  '}
+.endless{font-size:13px;padding:4px 6px;margin-bottom:4px}.endless.on{font-weight:800;color:#7a0010}
+@media (max-height:440px){.lenb{padding:5px 8px}.lenb small{font-size:11px}}
 </style>
 </head>
 <body>

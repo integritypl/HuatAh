@@ -175,6 +175,7 @@ var Huat = (() => {
   function newGame(cfg, seed) {
     const s = {
       v: 1,
+      steady: !!cfg.steady && cfg.maxRounds > 0,
       seed: (seed == null ? (Date.now() ^ (Math.random() * 1e9)) : seed) | 0,
       players: cfg.players.map((p, i) => ({
         id: i, name: p.name, kind: p.kind, token: p.token, color: p.color,
@@ -233,6 +234,7 @@ var Huat = (() => {
     return ev;
   }
   function stat(s, p) { if (!s.stats) s.stats = s.players.map(() => blankStat()); if (!s.stats[p]) s.stats[p] = blankStat(); return s.stats[p]; }
+  const say = (name, verb, third = verb + 's') => name + ' ' + (name === 'You' ? verb : third);
   const cur = (s) => s.players[s.turn];
   const fmt = (k) => {
     const neg = k < 0; k = Math.abs(k);
@@ -258,14 +260,40 @@ var Huat = (() => {
       });
     }
   }
+  // The deed, board and actual charge share one rent schedule. Indices are
+  // base, set, one to four storeys, then tower. Keep old saves on Classic.
+  function deedRent(s, i, tier) {
+    const q = SQ[i], base = q.rents[tier];
+    const rate = s.steady && tier >= 4 ? 0.65 : 1;
+    return Math.round(base * rate * newsMult(s, q.group) / 10) * 10;
+  }
+  function landingRent(s, i, diceTotal, mult = 1) {
+    return rentFor(s, i, diceTotal, mult) * (finalRound(s) ? 2 : 1);
+  }
+  const LEASE_PERCENT = [1, 2, 3, 4, 5, 6, 8];
+  function lease(s, i) {
+    const q = SQ[i], owner = s.own[i];
+    if (!s.steady || q.type !== 'prop' || owner < 0 || s.mort[i] || s.players[owner].out) return 0;
+    const tier = s.lvl[i] ? s.lvl[i] + 1 : Number(groupOwned(s, q.group, owner));
+    return Math.round(q.price * LEASE_PERCENT[tier] / 1000) * 10;
+  }
+  function income(s, p) {
+    return SQ.reduce((sum, q) => sum + (s.own[q.i] === p ? lease(s, q.i) : 0), 0);
+  }
+  function payLeases(s, ev) {
+    s.players.forEach((pl, p) => {
+      const amount = income(s, p);
+      if (!amount) return;
+      addCash(s, p, amount, 'Lease income', ev);
+      pl.leases = (pl.leases || 0) + amount;
+    });
+  }
   function rentFor(s, i, diceTotal, mult = 1) {
     const q = SQ[i], o = s.own[i];
     if (o < 0 || s.mort[i]) return 0;
     if (q.type === 'prop') {
       const l = s.lvl[i];
-      const r = l > 0 ? q.rents[l + 1] : groupOwned(s, q.group, o) ? q.rents[1] : q.rents[0];
-      const nm = newsMult(s, q.group);
-      return nm === 1 ? r : Math.round((r * nm) / 10) * 10;
+      return deedRent(s, i, l ? l + 1 : Number(groupOwned(s, q.group, o)));
     }
     if (q.type === 'mrt') return MRT_RENT[countType(s, o, 'mrt')] * mult;
     if (q.type === 'util') return diceTotal * (mult > 1 ? 100 : countType(s, o, 'util') === 2 ? 100 : 40);
@@ -361,7 +389,7 @@ var Huat = (() => {
     pl.cash = 0; pl.free = 0; pl.out = true; pl.jail = false;
     s.debt = null; s.pendingMove = 0;
     ev.push({ t: 'bankrupt', p, to });
-    ev.push({ t: 'banner', text: 'GG!', sub: pl.name + ' is bankrupt', kind: 'bad' });
+    ev.push({ t: 'banner', text: 'GG!', sub: say(pl.name, 'are', 'is') + ' bankrupt', kind: 'bad' });
     if (alive(s).length <= 1) finish(s, ev);
     else if (s.turn === p) { s.phase = 'end'; s.again = false; }
   }
@@ -393,7 +421,7 @@ var Huat = (() => {
     pl.pos = TEKONG; pl.jail = true; pl.jailTurns = 0; pl.doubles = 0;
     stat(s, p).tekong++;
     ev.push({ t: 'move', p, from: -1, to: TEKONG, direct: true });
-    ev.push({ t: 'banner', text: 'Kena ICT!', sub: pl.name + ' reports to Tekong', kind: 'bad' });
+    ev.push({ t: 'banner', text: 'Kena ICT!', sub: say(pl.name, 'report') + ' to Tekong', kind: 'bad' });
     s.again = false;
     s.phase = 'end';
   }
@@ -406,7 +434,7 @@ var Huat = (() => {
       if (o < 0) { s.phase = 'buy'; ev.push({ t: 'offer', p, i: q.i }); return; }
       if (o === p) return;
       if (s.mort[q.i]) { ev.push({ t: 'log', text: q.name + ' is mortgaged. No rent.' }); return; }
-      const rent = rentFor(s, q.i, s.dice[0] + s.dice[1], mult) * (finalRound(s) ? 2 : 1);
+      const rent = landingRent(s, q.i, s.dice[0] + s.dice[1], mult);
       if (pl.item === 'shield' && rent > 0) {
         pl.item = null;
         ev.push({ t: 'shield', p, to: o, i: q.i, amt: rent });
@@ -456,7 +484,7 @@ var Huat = (() => {
     s.lastCard = { deck, idx };
     ev.push({ t: 'card', deck, idx, text: c.text, p });
     const [k, a, b] = c.act;
-    if (k === 'free') { pl.free++; s.decks[deck + 'Out'].push(idx); ev.push({ t: 'log', text: pl.name + ' keeps an exemption letter.' }); return; }
+    if (k === 'free') { pl.free++; s.decks[deck + 'Out'].push(idx); ev.push({ t: 'log', text: say(pl.name, 'keep') + ' an exemption letter.' }); return; }
     d.push(idx); // back to bottom
     if (k === 'cash') {
       if (a > 0) { addCash(s, p, a, 'Card', ev); if (c.huat) ev.push({ t: 'banner', text: 'Huat Ah!', sub: '+' + fmt(a), kind: 'huat' }); }
@@ -504,13 +532,13 @@ var Huat = (() => {
       pl.jailTurns++;
       if (dbl) {
         pl.jail = false; pl.jailTurns = 0;
-        ev.push({ t: 'banner', text: 'Book out!', sub: 'Doubles! ' + pl.name + ' leaves Tekong', kind: 'good' });
+        ev.push({ t: 'banner', text: 'Book out!', sub: 'Doubles! ' + say(pl.name, 'leave') + ' Tekong', kind: 'good' });
       } else if (pl.jailTurns >= 3) {
-        ev.push({ t: 'log', text: pl.name + ' served 3 turns and pays ' + fmt(BAIL) + ' to book out.' });
+        ev.push({ t: 'log', text: pl.name + ' served 3 turns and paid ' + fmt(BAIL) + ' to book out.' });
         pl.jail = false; pl.jailTurns = 0;
         if (!charge(s, s.turn, BAIL, -1, 'Book out of Tekong', ev)) { if (s.phase === 'debt') s.pendingMove = d[0] + d[1]; return ev; }
       } else {
-        ev.push({ t: 'log', text: pl.name + ' stays in Tekong. No doubles.' });
+        ev.push({ t: 'log', text: say(pl.name, 'stay') + ' in Tekong. No doubles.' });
         s.phase = 'end'; s.again = false;
         return ev;
       }
@@ -528,7 +556,7 @@ var Huat = (() => {
   }
   function doMove(s, steps, ev) {
     const pl = cur(s);
-    if (s.boost) { steps += s.boost; ev.push({ t: 'log', text: pl.name + ' takes a Grab shortcut: +' + s.boost + ' steps.' }); s.boost = 0; }
+    if (s.boost) { steps += s.boost; ev.push({ t: 'log', text: say(pl.name, 'take') + ' a Grab shortcut: +' + s.boost + ' steps.' }); s.boost = 0; }
     moveTo(s, s.turn, (pl.pos + steps) % N, ev, { steps });
     resolve(s, ev);
   }
@@ -572,7 +600,7 @@ var Huat = (() => {
     const idx = s.decks[src + 'Out'].shift();
     if (idx != null) s.decks[src].push(idx);
     pl.jail = false; pl.jailTurns = 0;
-    ev.push({ t: 'banner', text: 'Exempted!', sub: pl.name + ' uses the letter', kind: 'good' });
+    ev.push({ t: 'banner', text: 'Exempted!', sub: say(pl.name, 'use') + ' the letter', kind: 'good' });
     return ev;
   }
   const firstAlive = (s) => s.players.findIndex((o) => !o.out);
@@ -586,7 +614,10 @@ var Huat = (() => {
     let n = s.turn;
     do {
       n = (n + 1) % s.players.length;
-      if (n === 0) s.round++;
+      if (n === 0) {
+        if (s.steady) payLeases(s, ev);
+        s.round++;
+      }
     } while (s.players[n].out);
     s.turn = n;
     s.turns++;
@@ -606,6 +637,21 @@ var Huat = (() => {
     s.lvl[i]++;
     ev.push({ t: 'build', i, lvl: s.lvl[i] });
     return ev;
+  }
+  // Raise the lowest properties to the next even level, or buy nothing.
+  function setPlan(s, group) {
+    const ids = GROUP_SQ[group];
+    if (!ids || s.phase === 'debt' || s.phase === 'over' || !groupOwned(s, group, s.turn)) return null;
+    const level = Math.min(...ids.map(i => s.lvl[i]));
+    if (level >= 5 || ids.some(i => s.mort[i])) return null;
+    const targets = ids.filter(i => s.lvl[i] === level);
+    const cost = targets.reduce((v, i) => v + SQ[i].houseCost, 0);
+    return { targets, cost, level: level + 1, affordable: cur(s).cash >= cost };
+  }
+  function buildSet(s, group) {
+    const plan = setPlan(s, group);
+    if (!plan || !plan.affordable) return [];
+    return plan.targets.flatMap(i => build(s, i));
   }
   function sell(s, i, p = s.turn) {
     const ev = [];
@@ -672,6 +718,7 @@ var Huat = (() => {
     const A = s.players[o.from], B = s.players[o.to];
     if (!A || !B || A.out || B.out || o.from === o.to) return false;
     if (!o.give.length && !o.get.length && !o.cashGive && !o.cashGet) return false;
+    if (!Number.isSafeInteger(o.cashGive) || !Number.isSafeInteger(o.cashGet)) return false;
     if (o.cashGive < 0 || o.cashGet < 0 || A.cash < o.cashGive || B.cash < o.cashGet) return false;
     const okSq = (i, p) => s.own[i] === p && (SQ[i].type !== 'prop' || GROUP_SQ[SQ[i].group].every((j) => s.lvl[j] === 0));
     return o.give.every((i) => okSq(i, o.from)) && o.get.every((i) => okSq(i, o.to));
@@ -872,7 +919,7 @@ var Huat = (() => {
     SQ, N, GROUPS, GROUP_SQ, MRT_COLORS, ANG, KOPI, NEWS, TEKONG, HAWKER, GOTEKONG, ANG_POOL, pickAng, ITEMS, useItem, giveItem, behind, finalRound, PAYDAY, START_CASH, BAIL, LEVEL_NAMES, MRT_RENT,
     newGame, answerProposal, roll, buy, decline, endTurn, build, sell, mortgage, unmortgage, jailPay, jailCard, payDebt, giveUp, autoRaise,
     applyTrade, tradeValid, botJudge, botStep, rentFor, canBuild, canSell, canMortgage, canUnmortgage, mortValue, unmortCost,
-    netWorth, liquidValue, groupOwned, fmt, BUYABLE, alive, finish,
+    setPlan, buildSet, landingRent, deedRent, income, lease, say, netWorth, liquidValue, groupOwned, fmt, BUYABLE, alive, finish,
   };
 })();
 if (typeof module !== 'undefined') module.exports = Huat;

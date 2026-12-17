@@ -8,7 +8,9 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } },
 };
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
-const fmt = H.fmt;
+const fmt = n => n === 0 ? '$0' : H.fmt(n);
+const possessive = name => name === 'You' ? 'Your' : name + "'s";
+const finalFactor = () => H.finalRound(S) ? 2 : 1;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let S = null;               // engine state
@@ -214,10 +216,10 @@ function buildBoard() {
     h += `<div class="${cls}" id="c${i}" data-i="${i}" style="left:${b.x + GAP / 2}px;top:${b.y + GAP / 2}px;width:${b.w - GAP}px;height:${b.h - GAP}px"><div class="band"></div><div class="nm${q.type === 'prop' && !tiny ? '' : ' one'}">${esc((tiny || i === 10 || i === 25) && MINI[i] ? MINI[i] : q.short)}</div><div class="ic">${Art.sqIcon(q, H)}</div><div class="pr"></div></div>`;
   });
   const mw = (C - 2) * cw - GAP, mh = (R - 2) * ch - GAP;
-  const tight = L.land && mh < 230;
-  const wideFeed = L.land && !tight && mw >= 620;
+  const tight = L.land && (mh < 230 || mw < 620);
+  const wideFeed = L.land && !tight && mw >= 620 && mh >= 300;
   h += `<div id="mid" class="${L.land ? '' : 'port'}${tight ? ' tight' : ''}${wideFeed ? ' wide' : ''}" style="left:${cw + GAP / 2}px;top:${ch + GAP / 2}px;width:${mw}px;height:${mh}px">${Art.skyline()}<div id="title">Huat Ah!</div>
-    <div id="hudTop"><div id="players"></div><div id="tools"><button id="bSpeed" aria-label="Game speed">${prefs.speed}x</button><button id="bMenu" aria-label="Menu">${Art.svg(MENU_IC, '0 0 24 24')}</button></div></div>
+    <div id="hudTop"><div id="players"></div><div id="tools"><span id="round"></span><button id="bSpeed" aria-label="Game speed">${prefs.speed}x</button><button id="bMenu" aria-label="Menu">${Art.svg(MENU_IC, '0 0 24 24')}</button></div></div>
     <div id="ticker"></div><div id="spot"></div>
     <div id="hudMain"><div id="dice"></div><div id="center"><div id="msg"><span class="who"></span><span class="tx"></span></div><div id="acts"></div></div></div>
     <div id="feed"></div></div>`;
@@ -282,14 +284,19 @@ function renderCells() {
     if (q.type === 'prop') {
       band.style.background = H.GROUPS[q.group].color;
       const l = S.lvl[i];
-      band.innerHTML = l === 5 ? '<i class="tw"></i>' : '<i class="st"></i>'.repeat(l);
+      band.innerHTML = l === 5 ? '<b class="towerFlag">★</b>' : '<i class="st"></i>'.repeat(l);
+      if (el.dataset.level !== String(l)) {
+        el.dataset.level = l;
+        el.classList.toggle('built', l > 0);
+        el.querySelector('.ic').innerHTML = l ? Art.building(l, H.GROUPS[q.group].color) : '';
+      }
     } else if (q.type === 'mrt') { band.style.background = H.MRT_COLORS[q.line]; band.innerHTML = ''; } else band.style.display = 'none';
     const o = S.own[i];
     let t = '', cls = 'pr', bg = '';
     if (H.BUYABLE(q)) {
       if (o < 0) t = fmt(q.price);
       else if (S.mort[i]) { t = 'No rent'; cls += ' mort'; }
-      else { const r = H.rentFor(S, i, 7); t = (q.type === 'util' ? '' : '') + fmt(r); cls += ' own'; bg = S.players[o].color; }
+      else { const r = H.landingRent(S, i, 7); t = (q.type === 'util' ? '≈' : '') + fmt(r); cls += ' own'; bg = S.players[o].color; }
     } else if (q.type === 'tax') t = '-' + fmt(q.amount);
     else if (q.type === 'payday') t = '+' + fmt(H.PAYDAY);
     pr.className = cls; pr.textContent = t; pr.style.background = bg; pr.style.display = t ? '' : 'none';
@@ -315,7 +322,7 @@ function renderDanger() {
   if (!p || !isHuman(k) || p.jail || p.out) return;
   const pos = disp.pos[k] != null ? disp.pos[k] : p.pos;
   for (let n = 2; n <= 12; n++) {
-    const i = (pos + n) % H.N, c = $('#c' + i); if (!c) continue;
+    const i = (pos + (S.boost || 0) + n) % H.N, c = $('#c' + i); if (!c) continue;
     const o = S.own[i];
     c.classList.add('dz');
     c.style.setProperty('--dzo', (0.35 + ODDS[n] / 6 * 0.65).toFixed(2));
@@ -344,7 +351,7 @@ function renderSpot(k = S ? S.turn : 0) {
     const o = S.own[i];
     if (o < 0) line = 'For sale &middot; <b>' + fmt(q.price) + '</b>';
     else if (S.mort[i]) line = 'Owned by <b>' + esc(S.players[o].name) + '</b> &middot; mortgaged, no rent';
-    else line = 'Owned by <b style="color:' + S.players[o].color + '">' + esc(S.players[o].name) + '</b> &middot; rent <b>' + fmt(H.rentFor(S, i, S.dice[0] + S.dice[1] || 7)) + '</b>' + (S.lvl[i] ? ' &middot; ' + esc(H.LEVEL_NAMES[S.lvl[i]]) : '');
+    else line = 'Owned by <b style="color:' + S.players[o].color + '">' + esc(S.players[o].name) + '</b> &middot; rent <b>' + fmt(H.landingRent(S, i, S.dice[0] + S.dice[1] || 7)) + '</b>' + (S.lvl[i] ? ' &middot; ' + esc(H.LEVEL_NAMES[S.lvl[i]]) : '');
   } else line = esc({ payday: 'Collect ' + fmt(H.PAYDAY) + ' when you pass', tekong: p.jail ? 'Stuck here till you book out' : 'Just visiting', hawker: 'Pick 1 of 3 ang baos for free money', gotekong: 'Go straight to Tekong', tax: q.note || '', ang: 'Draw an Ang Bao card', kopi: 'Draw a Kopi Talk card' }[q.type] || '');
   el.innerHTML = `<div class="sb" style="background:${col}"></div><div class="si">${Art.sqIcon(q, H)}</div><div class="st2"><div class="sn">${p.name === 'You' ? 'You\'re on' : esc(p.name) + ' is on'} <b>${esc(q.name)}</b>${sub ? ' <small>' + esc(sub) + '</small>' : ''}</div><div class="sl">${line}</div></div>`;
   el.onclick = () => { if (!$('#modal').classList.contains('show')) showSquare(i); };
@@ -356,8 +363,12 @@ function ranks() {
 }
 function renderPlayers() {
   const el = $('#players'); if (!el) return;
+  const final = H.finalRound(S);
+  const round = $('#round');
+  round.textContent = final ? 'Final · 2× rent' : 'Round ' + (S.maxRounds ? Math.min(S.round, S.maxRounds) + '/' + S.maxRounds : S.round);
+  round.classList.toggle('final', final);
   const rk = ranks(), ORD = ['1st', '2nd', '3rd', '4th'];
-  el.innerHTML = S.players.map((p, k) => `<div class="pl${k === S.turn && S.phase !== 'over' ? ' on' : ''}${k === spotK ? ' pick' : ''}${p.out ? ' out' : ''}" id="pl${k}" style="--pc:${p.color}"><div class="tk">${Art.token(p.token)}${p.out ? '' : `<span class="rk r${rk[k]}">${ORD[rk[k]]}</span>`}</div><div><div class="nm">${esc(p.name)}${p.jail ? '<span class="tag jail">Tekong</span>' : ''}</div><div class="cash${!p.out && disp.cash[k] < 500 ? ' low' : ''}">${p.out ? 'Bankrupt' : fmt(disp.cash[k])}${p.out ? '' : `<span class="cnt">${Art.svg(IC_HOUSE, '0 0 24 24')}${S.own.filter((o) => o === k).length}</span>`}${p.item && !p.out ? `<span class="tag itm i-${p.item}">${ITEM_SHORT[p.item]}</span>` : ''}</div></div></div>`).join('');
+  el.innerHTML = S.players.map((p, k) => `<div class="pl${k === S.turn && S.phase !== 'over' ? ' on' : ''}${k === spotK ? ' pick' : ''}${p.out ? ' out' : ''}" id="pl${k}" style="--pc:${p.color}"><div class="tk">${Art.token(p.token)}${p.out ? '' : `<span class="rk r${rk[k]}">${ORD[rk[k]]}</span>`}</div><div><div class="nm">${esc(p.name)}${p.jail ? '<span class="tag jail">Tekong</span>' : ''}</div>${p.out ? '' : `<div class="worth">Worth <b>${fmt(H.netWorth(S, k))}</b></div>`}<div class="cash${!p.out && disp.cash[k] < 500 ? ' low' : ''}">${p.out ? 'Bankrupt' : 'Cash ' + fmt(disp.cash[k] ?? p.cash)}${p.out ? '' : `<span class="cnt">${Art.svg(IC_HOUSE, '0 0 24 24')}${S.own.filter((o) => o === k).length}</span>`}${p.item && !p.out ? `<span class="tag itm i-${p.item}">${ITEM_SHORT[p.item]}</span>` : ''}</div></div></div>`).join('');
   const who = $('#msg .who');
   if (who && S.players[S.turn]) who.innerHTML = Art.token(S.players[S.turn].token);
 }
@@ -371,7 +382,7 @@ function spotlight(k) {
   board.classList.add('spot');
   mine.forEach((q) => { const c = $('#c' + q.i); if (c) c.classList.add('pick'); });
   const pl = $('#pl' + k); if (pl) pl.classList.add('pick');
-  msg(mine.length ? S.players[k].name + ' owns ' + mine.length + ' ' + (mine.length === 1 ? 'property' : 'properties') + '. Tap again to close.' : S.players[k].name + ' owns nothing yet.');
+  msg(mine.length ? H.say(S.players[k].name, 'own') + ' ' + mine.length + ' ' + (mine.length === 1 ? 'property' : 'properties') + '. Tap again to close.' : H.say(S.players[k].name, 'own') + ' nothing yet.');
   Snd.click();
   spotT = setTimeout(off, 5000);
 }
@@ -401,18 +412,22 @@ function renderActs() {
       b('Pay ' + fmt(H.BAIL), () => act(H.jailPay), 'sm', p.cash < H.BAIL, 'bail');
       if (p.free) b('Use letter', () => act(H.jailCard), 'sm', false, 'letter');
     } else {
-      msg(S.again ? 'Doubles! Roll again.' : (humans() > 1 ? p.name + ', tap Roll' : 'Your turn, tap Roll') + (H.finalRound(S) ? ' · Final round, rent x2' : ' · Round ' + S.round + (S.maxRounds ? ' of ' + S.maxRounds : '')));
+      msg(S.again ? 'Doubles! Roll again.' : (humans() > 1 ? p.name + ', tap Roll' : 'Your turn, tap Roll'));
       b(S.again ? 'Roll again' : 'Roll', () => act(H.roll), 'big go', false, 'roll', IC_DIE);
       if (p.item && p.item !== 'shield') b('Use ' + H.ITEMS[p.item].name, () => act(H.useItem), 'sm item', false, 'item');
     }
     extras();
   } else if (S.phase === 'end') {
-    if (S.again) b('Roll again', () => act(H.endTurn), 'big go', false, 'roll', IC_DIE);
+    if (S.again) {
+      msg('Doubles! Roll again.');
+      b('Roll again', () => act(s => [...H.endTurn(s), ...H.roll(s)]), 'big go', false, 'roll', IC_DIE);
+      if (!p.jail && p.item && p.item !== 'shield') b('Use ' + H.ITEMS[p.item].name, () => act(s => [...H.endTurn(s), ...H.useItem(s)]), 'sm item', false, 'item');
+    }
     else { b('End turn', () => act(H.endTurn), 'big', false, 'end'); msg('All done? Tap End turn.'); }
     extras();
   } else if (S.phase === 'buy') {
     const q = H.SQ[p.pos], can = p.cash >= q.price;
-    const r0 = q.type === 'prop' ? q.rents[0] : q.type === 'mrt' ? H.MRT_RENT[1] : 0;
+    const r0 = q.type === 'prop' ? H.deedRent(S, q.i, 0) * finalFactor() : q.type === 'mrt' ? H.MRT_RENT[1] * finalFactor() : 0;
     msg(can ? 'Buy ' + q.name + '? Others pay you ' + (r0 ? fmt(r0) + ' or more' : 'rent') + ' when they land here.' : 'Not enough cash for ' + q.name + '. Mortgage something, or tap Pass.');
     tip('buy', can ? 'Buy places you land on. Anyone who lands there later pays you rent.' : 'Short of cash? Tap Property to mortgage something, or just Pass.');
     b('Buy ' + fmt(q.price), () => act(H.buy), 'big go', !can, 'buy');
@@ -472,11 +487,12 @@ async function play(ev) {
       }
       case 'cash': {
         disp.cash[e.p] += e.d;
+        if (e.reason === 'Lease income') feed('Lease income +' + fmt(e.d), e.p);
         if (Math.abs(e.d) > 0) { floatText(e.p, (e.d > 0 ? '+' : '-') + fmt(Math.abs(e.d)), e.d > 0 ? '#16a34a' : '#c8102e'); e.d > 0 ? (e.d >= 500 ? Snd.coins() : Snd.coin()) : Snd.pay(); }
         renderPlayers(); await W(220); break;
       }
       case 'banner':
-        if (e.shake && lastRent && !isHuman(lastRent.p) && isHuman(lastRent.to)) banner('Huat Ah!', S.players[lastRent.to].name + ' collects ' + fmt(lastRent.amt) + ' rent', 'huat');
+        if (e.shake && lastRent && !isHuman(lastRent.p) && isHuman(lastRent.to)) banner('Huat Ah!', H.say(S.players[lastRent.to].name, 'collect') + ' ' + fmt(lastRent.amt) + ' rent', 'huat');
         else {
           banner(e.text, e.sub, e.kind); if (e.shake) shake(); if (e.kind === 'huat') botSay(S.turn, 'huat');
           if (e.payday && isHuman(S.turn)) tip('payday', e.jackpot ? 'Landing right on Payday pays double. Huat!' : 'You collect ' + fmt(H.PAYDAY) + ' every time you pass Payday. Land right on it for double!');
@@ -488,14 +504,14 @@ async function play(ev) {
         renderCells();
         const cells = isM ? H.SQ.filter((x) => x.type === 'mrt').map((x) => x.i) : H.GROUP_SQ[e.g];
         cells.forEach((i, n) => setTimeout(() => { pulse(i); const c = $('#c' + i); if (c) { const r = c.getBoundingClientRect(); FX.burst(r.left + r.width / 2, r.top + r.height / 2, 14, 'coin'); } }, n * 120));
-        banner(isM ? 'MRT Tycoon!' : 'Estate Boss!', S.players[e.p].name + ' owns ' + gname + '. Rent doubled!', 'huat');
+        banner(isM ? 'MRT Tycoon!' : 'Estate Boss!', H.say(S.players[e.p].name, 'own') + ' ' + gname + '. Rent doubled!', 'huat');
         feed((isM ? 'MRT Tycoon: owns ' : 'Estate Boss: owns ') + gname, e.p);
         botSay(e.p, 'boss', true);
         if (isHuman(e.p)) tip('set', 'Owning the whole set doubles its rent. Tap Property to build storeys for even more.');
         await W(1500); break;
       }
       case 'news': Snd.news(); feed('News: ' + e.head); tip('news', 'News hits every 3 rounds. The black bar shows what it changed.'); await showNews(e); renderTicker(); renderCells(); renderSpot(); break;
-      case 'pickStart': feed('Makan break at the Hawker Centre', e.p); msg(S.players[e.p].name + ' picks an ang bao from the hawker uncle'); if (isHuman(e.p)) tip('pick', 'Hawker Centre: pick 1 of 3 ang baos. Every one has money inside, some more than others.'); break;
+      case 'pickStart': feed('Makan break at the Hawker Centre', e.p); msg(H.say(S.players[e.p].name, 'pick') + ' an ang bao from the hawker uncle'); if (isHuman(e.p)) tip('pick', 'Hawker Centre: pick 1 of 3 ang baos. Every one has money inside, some more than others.'); break;
       case 'angpick': {
         feed('Hawker ang bao: +' + fmt(e.amt) + (e.best ? ' (the biggest one!)' : ''), e.p);
         if (!isHuman(e.p)) { await botPickShow(e); botSay(e.p, e.best ? 'huat' : 'ang'); }
@@ -527,20 +543,20 @@ async function play(ev) {
       case 'shield': {
         feed('Rent Shield blocked ' + fmt(e.amt) + ' rent at ' + H.SQ[e.i].name, e.p);
         pulse(e.i); floatAt(e.i, 'Shielded!', '#2f7de1');
-        banner('Rent Shield!', S.players[e.p].name + ' skips ' + fmt(e.amt) + ' rent', isHuman(e.p) ? 'good' : 'bad');
+        banner('Rent Shield!', H.say(S.players[e.p].name, 'skip') + ' ' + fmt(e.amt) + ' rent', isHuman(e.p) ? 'good' : 'bad');
         if (!isHuman(e.to) && isHuman(e.p)) botSay(e.to, 'paidRent');
         await W(1200); renderPlayers();
         break;
       }
       case 'finalRound': {
-        feed('Final round! All rent is doubled.');
-        Snd.news(); banner('Final round!', 'All rent is doubled. Last chance to catch up!', 'huat'); shake();
+        feed('Final round! Landing rent is doubled.');
+        Snd.news(); banner('Final round!', 'Landing rent is doubled. Last chance to catch up!', 'huat'); shake();
         await W(1800);
         break;
       }
       case 'newsEnd': renderTicker(); renderCells(); break;
       case 'card': Snd.card(); if (isHuman(e.p)) tip('card', 'Ang Bao cards are mostly good luck. Kopi Talk can go either way.'); feed((e.deck === 'ang' ? 'Ang Bao: ' : 'Kopi Talk: ') + e.text, e.p); await showCard(e); break;
-      case 'rent': lastRent = e; if (isHuman(e.p)) tip('rent', 'Someone owns this place, so you pay them rent. Buy your own places to collect rent too.'); else if (isHuman(e.to)) tip('collect', 'Ka-ching! Others pay you whenever they land on your places.'); if (!isHuman(e.to)) botSay(e.to, 'gotRent'); else botSay(e.p, 'paidRent'); feed('Paid ' + fmt(e.amt) + ' rent to ' + S.players[e.to].name + ' at ' + H.SQ[e.i].name, e.p); msg(S.players[e.p].name + ' pays ' + fmt(e.amt) + ' rent to ' + S.players[e.to].name); pulse(e.i); floatAt(e.i, 'Rent ' + fmt(e.amt), '#c8102e'); { const c = $('#c' + e.i); if (c && c.classList.contains('boss')) { const r = c.getBoundingClientRect(); FX.burst(r.left + r.width / 2, r.top + r.height / 2, 26, 'coin'); Snd.coins(); } } break;
+      case 'rent': lastRent = e; if (isHuman(e.p)) tip('rent', 'Someone owns this place, so you pay them rent. Buy your own places to collect rent too.'); else if (isHuman(e.to)) tip('collect', 'Ka-ching! Others pay you whenever they land on your places.'); if (!isHuman(e.to)) botSay(e.to, 'gotRent'); else botSay(e.p, 'paidRent'); feed('Paid ' + fmt(e.amt) + ' rent to ' + S.players[e.to].name + ' at ' + H.SQ[e.i].name, e.p); msg(H.say(S.players[e.p].name, 'pay') + ' ' + fmt(e.amt) + ' rent to ' + S.players[e.to].name); pulse(e.i); floatAt(e.i, 'Rent ' + fmt(e.amt), '#c8102e'); { const c = $('#c' + e.i); if (c && c.classList.contains('boss')) { const r = c.getBoundingClientRect(); FX.burst(r.left + r.width / 2, r.top + r.height / 2, 26, 'coin'); Snd.coins(); } } break;
       case 'bought': {
         const q = H.SQ[e.i];
         feed('Bought ' + q.name + ' for ' + fmt(q.price), e.p); Snd.stamp(); renderCells(); pulse(e.i); stampAt(e.i, 'SOLD', S.players[e.p].color); msg(S.players[e.p].name + ' bought ' + q.name + '!'); botSay(e.p, 'buy');
@@ -557,9 +573,9 @@ async function play(ev) {
       case 'trade': feed('Deal with ' + S.players[e.o.to].name, e.o.from); renderCells(); msg('Deal done between ' + S.players[e.o.from].name + ' and ' + S.players[e.o.to].name + '.'); Snd.good(); await W(600); break;
       case 'bankrupt': feed('Went bankrupt', e.p); botSay(e.p, 'broke', true); renderPlayers(); placeAll(); renderCells(); break;
       case 'log': msg(e.text); feed(e.text); await W(500); break;
-      case 'debt': msg(S.players[e.p].name + ' owes ' + fmt(e.amt) + ' and must raise cash.'); if (isHuman(e.p)) tip('debt', 'Not enough cash? Tap Raise cash to sell storeys or mortgage places.'); break;
-      case 'turn': hl(-1); placeAll(); renderSpot(e.p); msg(S.players[e.p].name + '\'s turn'); await W(300); break;
-      case 'again': msg('Doubles! ' + S.players[e.p].name + ' rolls again.'); break;
+      case 'debt': msg(H.say(S.players[e.p].name, 'owe') + ' ' + fmt(e.amt) + ' and must raise cash.'); if (isHuman(e.p)) tip('debt', 'Not enough cash? Tap Raise cash to sell storeys or mortgage places.'); break;
+      case 'turn': hl(-1); placeAll(); renderSpot(e.p); msg(possessive(S.players[e.p].name) + ' turn'); await W(300); break;
+      case 'again': msg('Doubles! ' + H.say(S.players[e.p].name, 'roll') + ' again.'); break;
       case 'over': break;
       default: break;
     }
@@ -643,17 +659,30 @@ function deedHTML(i) {
     head = `${esc(q.name)}<small>${esc(g.name)} &middot; storey ${fmt(q.houseCost)}</small>`;
     const labels = ['Rent', 'Full set', '1 storey', '2 storeys', '3 storeys', '4 storeys', 'Tower'];
     const curLvl = o >= 0 ? (S.lvl[i] ? S.lvl[i] + 1 : H.groupOwned(S, q.group, o) ? 1 : 0) : -1;
-    rows = q.rents.map((r, k) => `<tr class="${k === curLvl ? 'cur' : ''}"><td>${labels[k]}</td><td>${fmt(r)}</td></tr>`).join('');
+    rows = q.rents.map((_, k) => `<tr class="${k === curLvl ? 'cur' : ''}"><td>${labels[k]}</td><td>${fmt(H.deedRent(S, i, k) * finalFactor())}</td></tr>`).join('');
   } else if (q.type === 'mrt') {
     color = H.MRT_COLORS[q.line]; head = `${esc(q.name)}<small>MRT line</small>`;
     const n = o >= 0 ? H.SQ.filter((x) => x.type === 'mrt' && S.own[x.i] === o).length : 0;
-    rows = [1, 2, 3, 4].map((k) => `<tr class="${k === n ? 'cur' : ''}"><td>Own ${k} line${k > 1 ? 's' : ''}</td><td>${fmt(H.MRT_RENT[k])}</td></tr>`).join('');
+    rows = [1, 2, 3, 4].map((k) => `<tr class="${k === n ? 'cur' : ''}"><td>Own ${k} line${k > 1 ? 's' : ''}</td><td>${fmt(H.MRT_RENT[k] * finalFactor())}</td></tr>`).join('');
   } else {
     color = q.kind === 'power' ? '#e0a800' : '#3aa7e0'; head = `${esc(q.name)}<small>Utility</small>`;
-    rows = `<tr><td>Own 1</td><td>dice x $40k</td></tr><tr><td>Own both</td><td>dice x $100k</td></tr>`;
+    rows = `<tr><td>Own 1</td><td>dice × ${fmt(40 * finalFactor())}</td></tr><tr><td>Own both</td><td>dice × ${fmt(100 * finalFactor())}</td></tr>`;
   }
+  if (H.finalRound(S) || S.news?.g?.includes(q.group)) head += '<small>Current rent modifiers included</small>';
   const mortRow = `<tr><td>Mortgage</td><td>${fmt(H.mortValue(i))}</td></tr>`;
   return `<div class="card"><div class="hd" style="background:${color}">${head}</div><table>${rows}${mortRow}</table></div>`;
+}
+function setSummary(q, buying) {
+  if (q.type !== 'prop') return '';
+  const k = S.turn, ids = H.GROUP_SQ[q.group];
+  const projected = buying ? { ...S, own: S.own.slice() } : S;
+  if (buying) projected.own[q.i] = k;
+  const missing = ids.filter(i => projected.own[i] !== k);
+  const names = missing.map(i => esc(H.SQ[i].short) + (S.own[i] >= 0 ? ' (' + esc(S.players[S.own[i]].name) + ')' : ''));
+  const delta = buying ? H.income(projected, k) - H.income(S, k) : H.lease(S, q.i);
+  return `<div class="setNote"><b>${buying ? 'After buying' : 'Your set'} · ${ids.length - missing.length}/${ids.length}</b>
+    ${names.length ? 'Need ' + names.join(', ') : 'Full set! Base rent doubles.'}
+    ${delta ? '<strong>+' + fmt(delta) + '/round' + (buying ? ' for your portfolio' : ' on this lot') + '</strong>' : ''}</div>`;
 }
 function showSquare(i) {
   if (!S) return;
@@ -662,7 +691,7 @@ function showSquare(i) {
     const o = S.own[i];
     const who = o >= 0 ? `Owned by <b>${esc(S.players[o].name)}</b>${S.mort[i] ? ' (mortgaged)' : ''}` : 'Nobody owns this yet.';
     soft(true);
-    openModal(`<div class="sheet"><div class="deed">${deedHTML(i)}<div class="side"><div><div class="pic">${Art.sqIcon(q, H)}</div><p>Price <b>${fmt(q.price)}</b></p><p>${who}</p></div><button class="big" id="x">Close</button></div></div></div>`, (m) => { $('#x', m).onclick = closeModal; });
+    openModal(`<div class="sheet"><div class="deed">${deedHTML(i)}<div class="side"><div><div class="pic">${Art.sqIcon(q, H)}</div><p>Price <b>${fmt(q.price)}</b></p><p>${who}</p>${setSummary(q, false)}</div><button class="big" id="x">Close</button></div></div></div>`, (m) => { $('#x', m).onclick = closeModal; });
     return;
   }
   const info = {
@@ -682,7 +711,7 @@ function showBuy() {
   const p = S.players[S.turn], i = p.pos, q = H.SQ[i];
   const can = p.cash >= q.price;
   soft(true);
-  openModal(`<div class="sheet"><div class="deed">${deedHTML(i)}<div class="side"><div><div class="pic">${Art.sqIcon(q, H)}</div><h2>${esc(q.name)}</h2><div class="pricebig">${fmt(q.price)}</div><p>You have ${fmt(p.cash)}.${can ? '' : ' Not enough cash. Mortgage or sell something first.'}</p></div><div class="row"><button class="big" id="yes"${can ? '' : ' disabled'}>Buy ${fmt(q.price)}</button><button class="alt" id="no">Pass</button>${can ? '' : '<button class="alt" id="mg">My property</button>'}<button class="alt" id="see">See board</button></div></div></div></div>`, (m) => {
+  openModal(`<div class="sheet"><div class="deed">${deedHTML(i)}<div class="side"><div><div class="pic">${Art.sqIcon(q, H)}</div><h2>${esc(q.name)}</h2><div class="pricebig">${fmt(q.price)}</div><p>${can ? fmt(p.cash - q.price) + ' cash left after buying' : 'Short by ' + fmt(q.price - p.cash) + '. Mortgage or sell first.'}</p>${setSummary(q, true)}</div><div class="row"><button class="big" id="yes"${can ? '' : ' disabled'}>Buy ${fmt(q.price)}</button><button class="alt" id="no">Pass</button>${can ? '' : '<button class="alt" id="mg">My property</button>'}<button class="alt" id="see">See board</button></div></div></div></div>`, (m) => {
     $('#yes', m).onclick = () => { closeModal(); act(H.buy); };
     $('#no', m).onclick = () => { closeModal(); act(H.decline); };
     const mg = $('#mg', m); if (mg) mg.onclick = () => { closeModal(); manage(() => showBuy()); };
@@ -755,28 +784,41 @@ function manage(after) {
   const rows = mine.map((q) => {
     const i = q.i, col = q.type === 'prop' ? H.GROUPS[q.group].color : q.type === 'mrt' ? H.MRT_COLORS[q.line] : '#999';
     const lvl = S.lvl[i];
-    const sub = q.type === 'prop' ? (lvl ? H.LEVEL_NAMES[lvl] : H.groupOwned(S, q.group, k) ? 'Full set, can build' : 'Get the full set to build') : q.type === 'mrt' ? 'MRT line' : 'Utility';
-    const rent = H.rentFor(S, i, 7);
+    let heading = '';
+    if (q.type === 'prop') {
+      const group = H.GROUP_SQ[q.group], owned = group.filter(j => S.own[j] === k);
+      if (owned[0] === i) {
+        const plan = H.setPlan(S, q.group);
+        const missing = group.filter(j => S.own[j] !== k).map(j => esc(H.SQ[j].short) + (S.own[j] >= 0 ? ' (' + esc(S.players[S.own[j]].name) + ')' : ''));
+        heading = `<div class="setHead"><div><b>${H.GROUPS[q.group].name} · ${owned.length}/${group.length}</b>
+          ${missing.length ? '<small>Need ' + missing.join(', ') + '</small>' : ''}</div>
+          ${plan && plan.targets.length > 1 ? btn('g' + q.group, 'Build on ' + plan.targets.length + ' · ' + fmt(plan.cost), plan.affordable) : ''}</div>`;
+      }
+    }
+    const sub = q.type === 'prop' ? (lvl ? H.LEVEL_NAMES[lvl] : H.groupOwned(S, q.group, k) ? 'Full set' : 'Land') : q.type === 'mrt' ? 'MRT line' : 'Utility';
+    const rent = H.landingRent(S, i, 7);
     let b = '';
     if (q.type === 'prop' && H.groupOwned(S, q.group, k)) {
-      b += btn('b' + i, 'Build ' + fmt(q.houseCost), H.canBuild(S, i, k) && S.phase !== 'debt');
+      if (lvl < 5) b += btn('b' + i, 'Build ' + fmt(q.houseCost), H.canBuild(S, i, k) && S.phase !== 'debt');
       if (lvl) b += btn('s' + i, 'Sell +' + fmt(q.houseCost / 2), H.canSell(S, i, k));
     }
-    b += S.mort[i] ? btn('u' + i, 'Redeem ' + fmt(H.unmortCost(i)), H.canUnmortgage(S, i, k) && S.phase !== 'debt') : btn('m' + i, 'Mortgage +' + fmt(H.mortValue(i)), H.canMortgage(S, i, k));
-    return `<div class="li" style="border-left-color:${col}"><div class="t"><b>${esc(q.name)}${S.mort[i] ? ' (mortgaged)' : ''}</b><small>${sub}${rent ? ' &middot; rent ' + fmt(rent) : ''}</small></div>${b}</div>`;
+    if (!lvl) b += S.mort[i] ? btn('u' + i, 'Redeem ' + fmt(H.unmortCost(i)), H.canUnmortgage(S, i, k) && S.phase !== 'debt') : btn('m' + i, 'Mortgage +' + fmt(H.mortValue(i)), H.canMortgage(S, i, k));
+    return `${heading}<div class="li lot" style="border-left-color:${col}"><div class="t"><b>${esc(q.name)}${S.mort[i] ? ' (mortgaged)' : ''}</b><small>${sub}${rent ? ' &middot; rent ' + fmt(rent) : ''}${H.lease(S, i) ? ' · +' + fmt(H.lease(S, i)) + '/round' : ''}</small></div>${b}</div>`;
   }).join('');
   const debt = S.phase === 'debt' && S.debt ? `<p><b>You owe ${fmt(S.debt.amt)}.</b> Cash ${fmt(p.cash)}.</p>` : '';
   soft(S.phase !== 'debt');
-  openModal(`<div class="sheet"><h2>${esc(p.name)}'s property</h2>${debt}<p>Cash <b>${fmt(p.cash)}</b>. Build storeys evenly across a full set. Selling a storey returns half its cost.</p><div class="list">${rows || '<p>No property yet. Go buy something lah!</p>'}</div><div class="row"><button class="big" id="x">${S.phase === 'debt' ? 'Back' : 'Done'}</button></div></div>`, (m) => {
+  openModal(`<div class="sheet"><h2>${esc(possessive(p.name))} property</h2>${debt}<p>Cash <b>${fmt(p.cash)}</b> · Worth <b>${fmt(H.netWorth(S,k))}</b>${S.steady ? ' · Leases <b>+' + fmt(H.income(S,k)) + '/round</b>' : ''}</p><p>Build evenly across a full set. Sell storeys for half price.</p><div class="list">${rows || '<p>No property yet. Go buy something lah!</p>'}</div><div class="row"><button class="big" id="x">${S.phase === 'debt' ? 'Back' : 'Done'}</button></div></div>`, (m) => {
     $('#x', m).onclick = () => { closeModal(); if (after) after(); else if (S.phase === 'debt') debtSheet(); };
     m.querySelectorAll('[data-a]').forEach((el) => el.onclick = () => {
       const a = el.dataset.a, i = +a.slice(1);
       const fn = { b: H.build, s: H.sell, m: H.mortgage, u: H.unmortgage }[a[0]];
-      const ev = fn(S, i, k);
+      const scroll = $('.sheet', m).scrollTop;
+      const ev = a[0] === 'g' ? H.buildSet(S, a.slice(1)) : fn(S, i, k);
       ev.forEach((e) => { if (e.t === 'cash') floatText(k, (e.d > 0 ? '+' : '-') + fmt(Math.abs(e.d)), e.d > 0 ? '#16a34a' : '#c8102e'); });
-      if (a[0] === 'b') { Snd.build(); pulse(i); } else Snd.coin();
+      if (a[0] === 'b' || a[0] === 'g') { Snd.build(); ev.filter(e => e.t === 'build').forEach(e => pulse(e.i)); } else Snd.coin();
       sync(); renderCells(); renderPlayers(); save();
       manage(after);
+      $('.sheet', m).scrollTop = scroll;
     });
   });
 }
@@ -811,13 +853,39 @@ function trade() {
   if (!others.length) return;
   const st = { to: others[0], give: [], get: [], cashGive: 0, cashGet: 0, reply: '' };
   const tradeable = (p) => H.SQ.filter((q) => S.own[q.i] === p && (q.type !== 'prop' || H.GROUP_SQ[q.group].every((j) => S.lvl[j] === 0)));
-  const chip = (q, sel, side) => { const col = q.type === 'prop' ? H.GROUPS[q.group].color : q.type === 'mrt' ? H.MRT_COLORS[q.line] : '#999'; return `<button class="chip${sel ? ' sel' : ''}" data-s="${side}" data-i="${q.i}" style="border-left:6px solid ${col}">${esc(q.short)}${S.mort[q.i] ? ' (m)' : ''}</button>`; };
+  const chip = (q, sel, side) => { const col = q.type === 'prop' ? H.GROUPS[q.group].color : q.type === 'mrt' ? H.MRT_COLORS[q.line] : '#999'; return `<button aria-pressed="${sel}" class="chip${sel ? ' sel' : ''}" data-s="${side}" data-i="${q.i}" style="border-left:6px solid ${col}">${esc(q.short)}${S.mort[q.i] ? ' (m)' : ''}</button>`; };
+  function cashControl(side, amount) {
+    const label = side === 'g' ? 'give' : 'get';
+    return `<div class="cashBox">
+      <div class="step"><button data-c="${side}-" data-amount="-100" aria-label="Reduce cash you ${label} by $100k">−</button>
+        <b>${fmt(amount)}</b><button data-c="${side}+" data-amount="100" aria-label="Increase cash you ${label} by $100k">+</button></div>
+      <div class="jumps">${[500,1000,0].map(n => `<button data-c="${side}" data-amount="${n}">${n ? '+' + fmt(n) : 'Clear'}</button>`).join('')}</div>
+    </div>`;
+  }
+  function preview() {
+    const after = { ...S, own: S.own.slice() };
+    st.get.forEach(i => after.own[i] = k);
+    st.give.forEach(i => after.own[i] = st.to);
+    const cash = S.players[k].cash + st.cashGet - st.cashGive;
+    const worth = H.netWorth(after, k) + st.cashGet - st.cashGive;
+    const sets = [];
+    for (const j of [k, st.to]) {
+      for (const g in H.GROUPS) {
+        if (!H.groupOwned(S, g, j) && H.groupOwned(after, g, j))
+          sets.push(esc(H.say(j === k ? 'You' : S.players[j].name, 'complete')) + ' ' + H.GROUPS[g].name);
+      }
+    }
+    return `<div class="setNote" aria-live="polite"><b>After the deal</b>
+      Cash ${fmt(cash)} · Worth ${fmt(worth)}${S.steady ? ' · +' + fmt(H.income(after, k)) + '/round' : ''}
+      ${sets.map(line => `<strong>${line}</strong>`).join('')}</div>`;
+  }
   function draw() {
     const P = S.players[st.to], me = S.players[k];
     soft(true);
-    openModal(`<div class="sheet"><h2>Trade</h2><div class="tabs">${others.map((j) => `<button data-t="${j}" class="${j === st.to ? 'sel' : ''}">${esc(S.players[j].name)}</button>`).join('')}</div>
-      <div class="cols" style="margin-top:10px"><div><b>You give</b><div class="chips">${tradeable(k).map((q) => chip(q, st.give.includes(q.i), 'g')).join('') || '<small>Nothing to trade</small>'}</div><div class="step"><button data-c="g-">-</button><b>${fmt(st.cashGive)}</b><button data-c="g+">+</button></div></div>
-      <div><b>You get</b><div class="chips">${tradeable(st.to).map((q) => chip(q, st.get.includes(q.i), 'r')).join('') || '<small>Nothing to trade</small>'}</div><div class="step"><button data-c="r-">-</button><b>${fmt(st.cashGet)}</b><button data-c="r+">+</button></div></div></div>
+    openModal(`<div class="sheet tradeSheet"><h2>Trade</h2><div class="tabs">${others.map((j) => `<button data-t="${j}" class="${j === st.to ? 'sel' : ''}">${esc(S.players[j].name)}</button>`).join('')}</div>
+      <div class="cols" style="margin-top:10px"><div><b>You give</b><div class="chips">${tradeable(k).map((q) => chip(q, st.give.includes(q.i), 'g')).join('') || '<small>Nothing to trade</small>'}</div>${cashControl('g', st.cashGive)}</div>
+      <div><b>You get</b><div class="chips">${tradeable(st.to).map((q) => chip(q, st.get.includes(q.i), 'r')).join('') || '<small>Nothing to trade</small>'}</div>${cashControl('r', st.cashGet)}</div></div>
+      ${preview()}
       ${st.reply ? `<div class="reply">${esc(P.name)}: "${esc(st.reply)}"</div>` : ''}
       <p><small>Property with storeys in its set can't be traded. You have ${fmt(me.cash)}, ${esc(P.name)} has ${fmt(P.cash)}.</small></p>
       <div class="row"><button class="big" id="go">Propose</button><button class="alt" id="x">Close</button></div></div>`, (m) => {
@@ -826,7 +894,14 @@ function trade() {
       m.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { const arr = b.dataset.s === 'g' ? st.give : st.get, i = +b.dataset.i; const x = arr.indexOf(i); x >= 0 ? arr.splice(x, 1) : arr.push(i); st.reply = ''; draw(); });
       m.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => {
         const c = b.dataset.c, key = c[0] === 'g' ? 'cashGive' : 'cashGet', max = c[0] === 'g' ? me.cash : P.cash;
-        st[key] = Math.max(0, Math.min(max, st[key] + (c[1] === '+' ? 100 : -100))); st.reply = ''; draw();
+        const amount = Number(b.dataset.amount);
+        st[key] = amount ? Math.max(0, Math.min(max, st[key] + amount)) : 0;
+        st.reply = '';
+        const sheet = $('.sheet', m), scroll = sheet.scrollTop;
+        draw();
+        const nextSheet = $('.sheet', m);
+        nextSheet.scrollTop = scroll;
+        nextSheet.querySelector(`[data-c="${c}"][data-amount="${amount}"]`).focus({preventScroll:true});
       });
       $('#go', m).onclick = () => {
         const o = { from: k, to: st.to, give: st.give.slice(), get: st.get.slice(), cashGive: st.cashGive, cashGet: st.cashGet };
@@ -848,13 +923,13 @@ function trade() {
 }
 
 function fullRulesHTML() {
-  return `<ul class="rules"><li>Everyone starts with ${fmt(H.START_CASH)}. Roll two dice and move around the island.</li><li>Land on unowned property to buy it. Others pay you rent when they land on yours.</li><li>Unowned squares show their price. Owned ones show a tag in the owner's colour with the rent you pay there.</li><li>Every 3 rounds a breaking news headline hits. It can pay or charge everyone, or double or halve rents for some areas for one round.</li><li>Own a whole colour set to double the rent and build storeys (up to 4, then a Tower). Build evenly.</li><li>Pass Payday to collect ${fmt(H.PAYDAY)} and a power-up, if you're not holding one: Grab Shortcut (+3 steps), Rent Shield (skip your next rent) or Taxman Visit (the richest other player pays you up to $1M). The further behind you are, the better your odds of the Taxman.</li><li>Hawker Centre: pick 1 of 3 ang baos.</li><li>MRT lines pay more the more lines you own. Senoko and Marina Barrage charge by the dice roll.</li><li>Kena ICT sends you to Tekong. Roll doubles, pay ${fmt(H.BAIL)} or use an exemption letter to book out. Three doubles in a row also sends you there.</li><li>Short of cash? Sell storeys or mortgage property. Can't pay at all? Bankrupt, GG.</li><li>Trade anytime on your turn. Bots may offer you deals too.</li><li>With a round limit, the last round is the Final round: all rent is doubled. The richest player (cash plus property) wins when time is up.</li></ul>`;
+  return `<ul class="rules"><li>Everyone starts with ${fmt(H.START_CASH)}. Roll two dice and move around the island.</li><li>Land on unowned property to buy it. Others pay you rent when they land on yours.</li><li>Unowned squares show their price. Owned ones show a tag in the owner's colour with the rent you pay there.</li><li>Every 3 rounds a breaking news headline hits. It can pay or charge everyone, or double or halve rents for some areas for one round.</li><li>Own a whole colour set to double the rent and build storeys (up to 4, then a Tower). Build evenly.</li><li>Pass Payday to collect ${fmt(H.PAYDAY)} and a power-up, if you're not holding one: Grab Shortcut (+3 steps), Rent Shield (skip your next rent) or Taxman Visit (the richest other player pays you up to $1M). The further behind you are, the better your odds of the Taxman.</li><li>Hawker Centre: pick 1 of 3 ang baos.</li><li>MRT lines pay more the more lines you own. Senoko and Marina Barrage charge by the dice roll.</li><li>Kena ICT sends you to Tekong. Roll doubles, pay ${fmt(H.BAIL)} or use an exemption letter to book out. Three doubles in a row also sends you there.</li><li>Short of cash? Sell storeys or mortgage property. Can't pay at all? Bankrupt, GG.</li><li>Trade anytime on your turn. Bots may offer you deals too.</li><li>With a round limit, the last round is the Final round: landing rent is doubled. The richest player (cash plus property) wins when time is up.</li></ul>`;
 }
 const HOWTO = [
   { ic: 'die', h: 'Roll and move', t: 'Tap Roll. Your piece walks around Singapore.' },
   { ic: 'house', h: 'Buy where you land', t: 'Land on an empty place? Buy it if you like. It turns your colour.' },
   { ic: 'coin', h: 'Collect rent', t: 'When others land on your place, they pay you. When you land on theirs, you pay.' },
-  { ic: 'crown', h: 'Richest wins', t: 'Pass Payday for cash. When the rounds run out, the richest player wins.' },
+  { ic: 'crown', h: 'Richest wins', t: 'Your score is cash plus property and buildings. Highest net worth wins.' },
 ];
 const HOWTO_IC = {
   die: IC_DIE,
@@ -866,7 +941,8 @@ function howToHTML() {
   return `<div class="howto">${HOWTO.map((x, n) => `<div class="hstep"><div class="hn">${n + 1}</div><div class="hic">${Art.svg(HOWTO_IC[x.ic], '0 0 24 24')}</div><div><b>${x.h}</b><p>${x.t}</p></div></div>`).join('')}</div>`;
 }
 function rulesHTML() {
-  return howToHTML() + `<details class="more"><summary>All the rules</summary>${fullRulesHTML()}</details>`;
+  const steady = S ? S.steady : prefs.steady && prefs.len;
+  return howToHTML() + (steady ? '<p class="setNote"><b>Steady rent is on</b>At the end of each round, including the last, the bank pays 1% of each unmortgaged home’s price, 2% for a full set, 3–6% for 1–4 storeys and 8% for a tower. Payments round to $10k. Landing rent drops 35% from three storeys up. Only landing rent gets news and final bonuses.</p>' : '') + `<details class="more"><summary>All the rules</summary>${fullRulesHTML()}</details>`;
 }
 function showHowTo(after) {
   soft(false);
@@ -937,20 +1013,22 @@ function tallyHTML(names, hiName) {
 
 function gameOver() {
   recordWin();
+  $('#tip').classList.remove('show');
   const rank = S.players.map((p, k) => ({ p, k, v: p.out ? -1 : H.netWorth(S, k) })).sort((a, b) => b.v - a.v);
   const w = S.players[S.winner];
   const CAP = ['Property king', 'Landlord in training', 'Still renting', 'Back to the BTO queue'];
   const capFor = (r, n) => r.p.out ? 'Bankrupt, GG' : n === 0 ? CAP[0] : n === rank.length - 1 ? CAP[3] : CAP[Math.min(n, 2)];
   const steps = rank.length, gap = 0.55, roll = gap * (steps - 1) + 0.9;
   soft(false);
-  openModal(`<div class="sheet over" style="max-width:440px;text-align:center"><div class="kingtok" style="width:70px;height:70px;margin:0 auto">${Art.token(w.token)}</div><h2 class="ovh"><span class="wait">And the richest one is...</span><span class="won">${esc(w.name)} is the property king!</span></h2><div class="list">${rank.map((r, n) => `<div class="li rv" style="border-left-color:${r.p.color};animation-delay:${(n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2)}s"><div class="t" style="text-align:left"><b>${n + 1}. ${esc(r.p.name)}</b><small>${capFor(r, n)}${r.p.out ? '' : ' · worth ' + fmt(r.v)}</small></div></div>`).join('')}</div>${awardsHTML(roll + 0.6)}<div class="tallywrap rv" style="animation-delay:${(roll + 1.8).toFixed(2)}s">${tallyHTML(S.players.map((p) => p.name), w.name)}</div><div class="row" style="justify-content:center"><button class="big" id="again">Rematch</button><button class="alt" id="set">Change players</button></div></div>`, (m) => {
+  openModal(`<div class="sheet over" style="max-width:440px;text-align:center"><div class="kingtok" style="width:70px;height:70px;margin:0 auto">${Art.token(w.token)}</div><h2 class="ovh"><span class="wait">And the richest one is...</span><span class="won">${esc(H.say(w.name, 'win'))}!</span></h2><div class="list">${rank.map((r, n) => `<div class="li rv" style="border-left-color:${r.p.color};animation-delay:${(n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2)}s"><div class="t" style="text-align:left"><b>${n + 1}. ${esc(r.p.name)}</b><small>${capFor(r, n)}${r.p.out ? '' : ' · worth ' + fmt(r.v)}</small>${r.p.out ? '' : `<small class="breakdown">${fmt(r.p.cash)} cash + ${fmt(r.v - r.p.cash)} property${S.steady ? ' · Lease earnings ' + fmt(r.p.leases || 0) : ''}</small>`}</div></div>`).join('')}</div>${awardsHTML(roll + 0.6)}<div class="tallywrap rv" style="animation-delay:${(roll + 1.8).toFixed(2)}s">${tallyHTML(S.players.map((p) => p.name), w.name)}</div><div class="row" style="justify-content:center"><button class="big" id="again">Rematch</button><button class="alt" id="set">Change players</button></div></div>`, (m) => {
     $('#again', m).onclick = () => { closeModal(); startGame(lastCfg); };
     $('#set', m).onclick = () => { closeModal(); S = null; setup(); };
     Snd.drumroll(roll);
     for (let n = steps - 1; n > 0; n--) setTimeout(() => Snd.reveal(), gap * (steps - 1 - n) * 1000);
     setTimeout(() => {
-      const box = $('.sheet.over', m); if (box) box.classList.add('done');
-      banner('Huat Ah!', w.name + ' wins!', 'huat');
+      const box = $('.sheet.over', m); if (!box || !S || S.phase !== 'over') return;
+      box.classList.add('done');
+      Snd.huat();
       FX.burst(innerWidth * 0.3, innerHeight * 0.4, 50, 'confetti'); FX.burst(innerWidth * 0.7, innerHeight * 0.4, 50, 'confetti');
       if (!isHuman(S.winner)) botSay(S.winner, 'boss', true);
     }, roll * 1000 + 80);
@@ -996,6 +1074,7 @@ function setup() {
       <button class="lenb${prefs.len == 25 ? ' on' : ''}" data-len="25" role="radio" aria-checked="${prefs.len == 25}"><b>Full game</b><small>25 rounds. More time to build condos and landed into towers.</small></button>
     </div>
     <button class="ghost endless${prefs.len == 0 ? ' on' : ''}" data-len="0">${prefs.len == 0 ? 'No round limit: play till one player is left' : 'Or play with no round limit'}</button>
+    ${prefs.len ? `<label class="steady"><input type="checkbox" id="steady" ${prefs.steady ? 'checked' : ''}><span><b>Steady rent</b><small>Earn cash from homes every round. Collect 35% less when rivals land on buildings of 3 storeys or more.</small></span></label>` : ''}
     <div class="opt">Bots <select id="sty"><option value="kiasu"${prefs.style === 'kiasu' ? ' selected' : ''}>Kiasu (buy everything)</option><option value="chill"${prefs.style === 'chill' ? ' selected' : ''}>Chill (keep more cash)</option></select></div>
     <div class="row"><button class="big" id="go">${prefs.len == 10 ? 'Start quick game' : prefs.len == 0 ? 'Start, no limit' : prefs.len == 25 ? 'Start full game' : 'Start'}</button><button class="ghost" id="rules">How to play</button></div></div></div>`;
     const hero = $('.hero', el);
@@ -1004,19 +1083,21 @@ function setup() {
     el.querySelectorAll('[data-n]').forEach((t) => t.oninput = () => { seats[+t.dataset.n].name = t.value; });
     el.querySelectorAll('[data-s]').forEach((t) => t.onchange = () => { seats[+t.dataset.s].kind = t.value; draw(); });
     el.querySelectorAll('[data-len]').forEach((t) => t.onclick = () => { prefs.len = +t.dataset.len; Snd.click(); draw(); });
+    const steady = $('#steady', el);
+    if (steady) steady.onchange = () => { prefs.steady = steady.checked; };
     $('#sty', el).onchange = (e) => { prefs.style = e.target.value; };
     $('#rules', el).onclick = () => showHowTo();
     const rt = $('#rtally', el);
     if (rt) rt.onclick = () => { if (rt.dataset.sure) { store.del(WINS); Snd.click(); draw(); } else { rt.dataset.sure = '1'; rt.textContent = 'Tap again to reset'; } };
     const r = $('#resume', el);
-    if (r) r.onclick = () => { S = saved; el.style.display = 'none'; begin(); };
+    if (r) r.onclick = () => { lastCfg = null; S = saved; el.style.display = 'none'; begin(); };
     $('#go', el).onclick = () => {
       const play = seats.filter((s) => s.kind !== 'off');
       if (play.length < 2) return;
       prefs.seats = seats; store.set(PREFS, prefs);
       startGame({
         players: seats.map((s, k) => ({ ...s, color: COLORS[k] })).filter((s) => s.kind !== 'off').map((s, k) => ({ name: (s.name || '').trim() || 'Player ' + (k + 1), kind: s.kind, token: s.token, color: s.color })),
-        maxRounds: prefs.len, botStyle: prefs.style,
+        maxRounds: prefs.len, steady: prefs.steady, botStyle: prefs.style,
       });
     };
   }
@@ -1033,8 +1114,8 @@ function begin() {
   sync();
   buildBoard();
   renderAll(); placeAll();
-  msg(S.players[S.turn].name + (isHuman(S.turn) ? ', tap Roll to start!' : ' starts.'));
-  if (!lastCfg) lastCfg = { players: S.players.map((p) => ({ name: p.name, kind: p.kind, token: p.token, color: p.color })), maxRounds: S.maxRounds, botStyle: S.botStyle };
+  if (!S.turns && S.phase === 'roll' && !S.dice[0]) msg(isHuman(S.turn) ? 'Tap Roll to start!' : S.players[S.turn].name + ' starts.');
+  if (!lastCfg) lastCfg = { players: S.players.map((p) => ({ name: p.name, kind: p.kind, token: p.token, color: p.color })), maxRounds: S.maxRounds, steady: S.steady, botStyle: S.botStyle };
   next();
 }
 

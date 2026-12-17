@@ -96,3 +96,58 @@ test('pass-and-play with two people and saved game resumes', async () => {
   assert.deepStrictEqual(b.errors, []);
   await b.win.happyDOM.close();
 });
+
+test('Steady rent setup, offer preview, district build and final rent labels', async () => {
+  const { win, doc, errors } = await boot(390, 844, {len: 10, tut: 1});
+  const get = selector => doc.querySelector(selector);
+  try {
+    get('#steady').click();
+    get('#setup #go').click();
+    const game = win.__huat, s = game.S;
+    assert.equal(s.steady, true);
+    s.own[6] = s.own[8] = 0;
+    s.own[9] = 1;
+    s.round = 10;
+    game.renderAll();
+    assert.match(get('#round').textContent, /Final/);
+    assert.match(get('#c9 .pr').textContent, /200k/);
+    get('[data-k="trade"]').click();
+    get('[data-s="r"][data-i="9"]').click();
+    for (const n of [1000,1000,500,100]) get('[data-c^="g"][data-amount="' + n + '"]').click();
+    assert.match(get('.step b').textContent, /2.6M/);
+    assert.match(get('.setNote').textContent, /You complete BTO North East/);
+    assert.equal(s.own[9], 1, 'preview does not transfer the title');
+    get('#x').click();
+    s.own[9] = 0;
+    game.renderAll();
+    get('[data-k="prop"]').click();
+    for (let i = 0; i < 5; i++) get('[data-a="gB"]').click();
+    assert.equal(s.lvl[9], 5);
+    assert.equal(s.players[0].cash, 7500);
+    assert.ok(get('#c9 .ic svg'));
+    assert.equal(get('#c9 .pr').textContent, game.H.fmt(game.H.landingRent(s,9,7)));
+    assert.equal(get('[data-a="gB"]'), null);
+    assert.deepEqual(errors, []);
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+
+test('one tap on Roll again actually rolls the dice', async () => {
+  const { win, doc, errors } = await boot(390,844,{tut:1});
+  try {
+    doc.querySelector('#setup #go').click();
+    const game = win.__huat;
+    game.S.phase = 'end';
+    game.S.again = true;
+    game.S.dice = [0,0];
+    game.renderAll();
+    doc.querySelector('[data-k="roll"]').click();
+    assert.ok(game.S.dice.every(n => n > 0));
+    assert.equal(game.S.turn, 0);
+    assert.equal(game.S.round, 1);
+    assert.deepEqual(errors, []);
+  } finally {
+    await win.happyDOM.close();
+  }
+});

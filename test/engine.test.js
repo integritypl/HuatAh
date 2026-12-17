@@ -307,3 +307,67 @@ test('final round doubles rent', () => {
   H.roll(s, [1, 2]);
   assert.equal(c - s.players[0].cash, r * 2);
 });
+
+test('Steady rent settles once per round, after doubles and before scoring', () => {
+  const s = H.newGame({...cfg(2, 'human', 2), steady: true}, 81);
+  s.own[6] = s.own[8] = s.own[9] = 0;
+  s.lvl[6] = s.lvl[8] = s.lvl[9] = 5;
+  s.own[3] = s.own[5] = 1;
+  s.mort[3] = true;
+  assert.equal(H.income(s, 0), 260);
+  assert.equal(H.income(s, 1), 0);
+  s.turn = 1; s.phase = 'end'; s.again = true;
+  H.endTurn(s);
+  assert.equal(s.round, 1);
+  assert.equal(s.players[0].cash, H.START_CASH);
+  s.again = false; s.phase = 'end';
+  H.endTurn(s);
+  assert.equal(s.players[0].cash, H.START_CASH + 260);
+  s.turn = 1; s.phase = 'end';
+  s.players[1].cash = H.netWorth(s, 0) - (H.netWorth(s, 1) - s.players[1].cash) + 100;
+  const events = H.endTurn(s);
+  assert.equal(s.players[0].leases, 520);
+  assert.equal(s.winner, 0);
+  assert.equal(events.at(-1).t, 'over');
+  assert.deepEqual(H.endTurn(s), []);
+});
+
+test('Classic, legacy saves and unlimited games keep the original economy', () => {
+  for (const rounds of [0, 10, 25]) {
+    const s = H.newGame({...cfg(2, 'human', rounds), steady: rounds === 0}, 12);
+    if (rounds === 10) delete s.steady;
+    s.own[9] = 0; s.lvl[9] = 5;
+    assert.equal(H.income(s, 0), 0);
+    assert.equal(H.landingRent(s, 9, 7), 8500);
+  }
+});
+
+test('board and charged rent agree when news and final round stack', () => {
+  const s = H.newGame({...cfg(2, 'human', 10), steady:true}, 3);
+  s.round = 10; s.own[9] = 1; s.lvl[9] = 5; s.news = {g:['B'],m:2};
+  s.players[0].cash = 30000;
+  const quote = H.landingRent(s, 9, 9);
+  assert.equal(quote, 22100);
+  H.roll(s, [4,5]);
+  assert.equal(s.players[0].cash, 30000 - quote);
+  assert.equal(H.lease(s, 9), 100);
+});
+
+test('district build catches up uneven lots atomically and respects mortgages and debt', () => {
+  const s = H.newGame(cfg(2, 'human', 10), 7);
+  s.own[6] = s.own[8] = s.own[9] = 0;
+  s.lvl[6] = 1;
+  assert.equal(H.setPlan(s,'B').cost, 1000);
+  s.players[0].cash = 990;
+  assert.deepEqual(H.buildSet(s,'B'), []);
+  assert.equal(s.lvl[8], 0);
+  s.players[0].cash = 1000;
+  s.mort[9] = true;
+  assert.deepEqual(H.buildSet(s,'B'), []);
+  s.mort[9] = false; s.phase = 'debt';
+  assert.deepEqual(H.buildSet(s,'B'), []);
+  s.phase = 'roll';
+  H.buildSet(s,'B');
+  assert.equal(s.players[0].cash, 0);
+  assert.deepEqual(H.GROUP_SQ.B.map(i => s.lvl[i]), [1,1,1]);
+});

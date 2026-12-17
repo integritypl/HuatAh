@@ -1491,8 +1491,10 @@ const peerNet = {
       let done = false;
       const peer = new window.Peer({ debug: 0 });
       const fail = (e) => { if (done) return; done = true; clearTimeout(t); peer.destroy(); no(e); };
-      const t = setTimeout(() => fail(new Error('timeout')), 20000);
+      let tried = false;
+      const t = setTimeout(() => fail(new Error(tried ? 'connect' : 'timeout')), 20000);
       peer.on('open', () => {
+        tried = true;
         const c = peer.connect(roomId(code), { reliable: true, serialization: 'json' });
         c.on('open', () => {
           if (done) return; done = true; clearTimeout(t);
@@ -1530,6 +1532,7 @@ const netErrText = (e) => {
   if (t === 'peer-unavailable') return 'No room with that code. Check the code with your friend.';
   if (t === 'load' || t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') return 'Could not reach the online service. Check your internet and try again.';
   if (t === 'browser-incompatible') return 'This browser cannot play online. Try Safari or Chrome.';
+  if (t === 'connect') return 'Found the room but could not link the phones. Try both on the same Wi-Fi, or both on mobile data, then join again.';
   if (t === 'timeout') return 'The room did not answer. Check the code, or ask the host to keep the game open.';
   return 'Could not connect. Try again.';
 };

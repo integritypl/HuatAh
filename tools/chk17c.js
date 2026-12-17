@@ -17,7 +17,7 @@ d.querySelector('#acts [data-k="two"]').click();await sleep(50);
 console.log('COE info line:',(d.querySelector('.twoInfo .hintc')||{}).textContent);
 d.querySelector('#twoGo').click();let t=0;while(!d.querySelector('#modal.show .choiceSheet')&&t<100){await sleep(20);t++;}
 console.log('sheet open:',!!d.querySelector('#modal.show .choiceSheet'),'| buttons:',[...d.querySelectorAll('.choiceSheet button')].map(b=>b.textContent.replace(/\s+/g,' ').trim()).join(' / '));
-d.querySelector('#seeB').click();await sleep(50);
+d.querySelector('#modal .lookB').click();await sleep(50);
 console.log('after See the board: modal shown',d.querySelector('#modal').classList.contains('show'),'| phase',S.phase,'| action buttons',[...d.querySelectorAll('#acts button')].map(b=>b.textContent.trim()).join(','),'| msg',d.querySelector('#msg .tx').textContent);
 d.querySelector('#acts [data-k="choose"]').click();await sleep(50);
 console.log('reopened:',!!d.querySelector('#modal.show .choiceSheet'));

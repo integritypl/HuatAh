@@ -14,6 +14,12 @@ Tick **Steady rent** in Custom Game for a 10- or 25-round game. Leave it off for
 
 Each round ends with a bank payment to every player for their unmortgaged homes. The payment is based on list price, rounded to the nearest $10k per home. A single property earns 1%, a complete set earns 2%, one to four storeys earn 3–6%, and a tower earns 8%. Buildings of three storeys or more charge about 35% less landing rent. News and final-round multipliers affect landing rent only.
 
+### What's new in 1.7.2
+- Every optional popup has a close X, and tapping outside closes it too.
+- Required choices (buy, ang bao, not enough cash, lobang, MRT, auction, COE bid, deal offer, Pick 1 of 2) have "Look at the board". It closes to the board, and a button on the action bar brings the choice back.
+- Closing How to play still starts the game. The property sheet returns to where you came from.
+- Game over can show the board and come back to the results.
+
 ### What's new in 1.7
 
 - **New home screen:** four big buttons, Play Now, Play with Friends, Daily Challenge and Custom Game.

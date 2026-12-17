@@ -602,7 +602,15 @@ button.hb.now b{font-size:24px}
 button.hb.friends{background:#2f7de1;border-color:#1b4f99;color:#fff}
 button.hb.daily{flex-direction:row;align-items:center;margin-top:0;padding:12px 14px;border-radius:16px;background:linear-gradient(135deg,#ffd24a,#ff9f43);border-color:#a86a00;color:#2b1d12}
 button.hb.daily b{font:800 20px/1.1 'Baloo 2',sans-serif}button.hb.daily small{font:700 13px/1.3 Nunito,sans-serif}
-.choiceSheet .seeB{display:block;width:100%;margin:12px 0 0;padding:12px 16px;background:#fff;color:#5a2a00;border:2px solid #e8cf8f;border-radius:14px;box-shadow:none;font:800 16px Nunito,sans-serif}
+.lookB{display:block;width:100%;margin:12px 0 0;padding:11px 16px;background:#fff;color:#5a2a00;border:2px solid #e8cf8f;border-radius:14px;box-shadow:none;font:800 15px Nunito,sans-serif;cursor:pointer}
+.cardbox .lookB{background:#ffffffe6}
+#modal .sheet,#modal .cardbox{position:relative}
+.mX{position:absolute;top:6px;right:6px;width:36px;height:36px;padding:0;margin:0;border:0;border-radius:50%;background:#0000000f;color:#5a2a00;font:700 24px/36px Nunito,sans-serif;box-shadow:none;cursor:pointer;z-index:2}
+.cardbox .mX{background:#ffffff40;color:#fff}
+.sheet>h2:first-of-type,.sheet>h3:first-of-type{padding-right:34px}
+#modal.peek{background:transparent;align-items:flex-end;pointer-events:none}#modal.peek .peekPill{pointer-events:auto}
+#modal.peek>*:not(.peekPill){display:none}
+.peekPill{margin:0 0 calc(16px + env(safe-area-inset-bottom));padding:12px 22px;border:0;border-radius:999px;background:#c8102e;color:#fff;font:800 16px Nunito,sans-serif;box-shadow:0 6px 18px #0006;cursor:pointer}
 .coeWhat{margin:8px 0 10px;padding:10px 12px;border-radius:12px;background:#fff6c9;border:2px solid #e8cf8f;color:#3b2414;font:700 13px/1.35 Nunito,sans-serif;text-align:left}.coeWhat b{display:block;font:800 14px Nunito,sans-serif;margin-bottom:2px;color:#8f1d1d}
 button.hb.custom{background:#fffaf0;border-color:#e8cf8f;color:#5a2a00}
 button.online.pass{background:#fffaf0;border-color:#e8cf8f;color:#5a2a00}
@@ -2603,6 +2611,11 @@ function renderActs() {
     const c0 = document.createElement('button'); c0.className = 'big go'; c0.dataset.k = 'coe'; c0.textContent = 'Place secret bid'; c0.onclick = () => { Snd.click(); coeSheet(); }; a.appendChild(c0);
     return;
   }
+  if (S.phase === 'deal' && S.proposal && isHuman(S.proposal.to)) {
+    msg(S.players[S.proposal.from].name + ' wants to make a deal with ' + (humans() > 1 ? S.players[S.proposal.to].name : 'you'));
+    const d0 = document.createElement('button'); d0.className = 'big go'; d0.dataset.k = 'offer'; d0.textContent = 'See the offer'; d0.onclick = () => { Snd.click(); proposalSheet(); }; a.appendChild(d0);
+    return;
+  }
   if (S.phase === 'deal' && S.proposal && !isHuman(S.proposal.to)) { msg('Waiting for ' + S.players[S.proposal.to].name + ' to answer the deal...'); return; }
   if (!isHuman(S.turn)) { msg(isBot(S.turn) ? p.name + ' is thinking...' : 'Waiting for ' + p.name + '...'); return; }
   const b = (label, fn, cls = '', dis = false, key = '', icon = '') => { const x = document.createElement('button'); x.innerHTML = (icon ? Art.svg(icon, '0 0 24 24') : '') + '<span>' + esc(label) + '</span>'; x.className = cls; x.disabled = dis; if (key) x.dataset.k = key; x.onclick = () => { Snd.click(); fn(); }; a.appendChild(x); return x; };
@@ -2933,13 +2946,39 @@ function save() { if (S && S.phase !== 'over' && !NET) store.set(SAVE, S); }
 
 // ---------------- Modals ----------------
 const modal = $('#modal');
-let modalDone = null;
-function openModal(html, bind) {
+let modalCancel = null; // runs only when the player closes a sheet themselves (X, Look at the board, tap outside)
+// opt.need: the sheet asks for a choice the game waits on. It still closes, the action bar keeps a button to come back,
+// and the status line says how. opt.peek: sheet hides so the board shows, any tap brings it back (game over).
+let pendingOpt = null;
+function modalOpt(o) { pendingOpt = o; } // options for the very next openModal call
+function openModal(html, bind, opt) {
+  opt = opt || pendingOpt; pendingOpt = null;
+  modalCancel = null;
+  modal.classList.remove('peek');
   modal.innerHTML = html; modal.classList.add('show');
+  const box = modal.firstElementChild;
+  if (box && modal.dataset.soft === '1' && !(opt && opt.need)) {
+    const x = document.createElement('button'); x.className = 'mX'; x.setAttribute('aria-label', 'Close'); x.innerHTML = '&times;';
+    x.onclick = () => { Snd.click(); dismiss(); }; box.prepend(x);
+  }
+  if (box && opt && (opt.need || opt.peek)) {
+    const lk = document.createElement('button'); lk.className = 'lookB'; lk.textContent = 'Look at the board';
+    lk.onclick = (e) => { e.stopPropagation(); Snd.click(); if (opt.peek) peek(); else dismiss(); }; box.appendChild(lk);
+  }
   if (bind) bind(modal);
+  if (opt && opt.need && !modalCancel) modalCancel = () => msg('Still your choice. ' + opt.need + ' when you are ready.');
 }
-function closeModal() { modal.classList.remove('show'); modal.innerHTML = ''; if (modalDone) { const f = modalDone; modalDone = null; f(); } }
-modal.addEventListener('click', (e) => { if (e.target === modal && modal.dataset.soft === '1') closeModal(); });
+function closeModal() { modal.classList.remove('show', 'peek'); modal.innerHTML = ''; modalCancel = null; }
+function dismiss() { const f = modalCancel; closeModal(); if (f) f(); }
+function peek() {
+  modal.classList.add('peek');
+  let pill = $('.peekPill', modal);
+  if (!pill) { pill = document.createElement('button'); pill.className = 'peekPill'; pill.textContent = 'Back to results'; pill.onclick = (e) => { e.stopPropagation(); Snd.click(); modal.classList.remove('peek'); }; modal.appendChild(pill); }
+}
+modal.addEventListener('click', (e) => {
+  if (modal.classList.contains('peek')) { e.stopPropagation(); modal.classList.remove('peek'); return; }
+  if (e.target === modal && modal.dataset.soft === '1') dismiss();
+});
 function soft(on) { modal.dataset.soft = on ? '1' : '0'; }
 
 // ---------------- Hawker ang bao pick ----------------
@@ -2951,7 +2990,7 @@ function angRow(prizes, k) {
 function pickSheet() {
   if (!S || S.phase !== 'pick' || !S.pick || picking || modal.classList.contains('show')) return;
   const pl = S.players[S.pick.p];
-  soft(false);
+  soft(true); modalOpt({ need: 'Tap Pick ang bao' });
   openModal(`<div class="sheet angsheet"><h2>Makan break!</h2><p class="sub">${humans() > 1 ? esc(pl.name) + ', the' : 'The'} hawker uncle hid money in 3 ang baos. Tap one.</p>${angRow(S.pick.prizes)}<p class="angmsg"></p></div>`, (m) => {
     m.querySelectorAll('[data-ang]').forEach((b) => b.onclick = () => {
       if (picking || !S.pick) return;
@@ -3041,6 +3080,7 @@ function showBuy() {
     $('#no', m).onclick = () => { closeModal(); act(H.decline); };
     const mg = $('#mg', m); if (mg) mg.onclick = () => { closeModal(); manage(() => showBuy()); };
     $('#see', m).onclick = () => { closeModal(); hl(i); };
+    modalCancel = () => msg('Still your choice. Tap Buy or Pass when you are ready.');
   });
 }
 function showNews(e) {
@@ -3138,9 +3178,11 @@ function manage(after) {
     return `${heading}<div class="li lot" style="border-left-color:${col}"><div class="t"><b>${esc(q.name)}${S.mort[i] ? ' (mortgaged)' : ''}</b><small>${sub}${rent ? ' &middot; rent ' + fmt(rent) : ''}${H.lease(S, i) ? ' · +' + fmt(H.lease(S, i)) + '/round' : ''}</small></div>${b}</div>`;
   }).join('');
   const debt = S.phase === 'debt' && S.debt ? `<p><b>You owe ${fmt(S.debt.amt)}.</b> Cash ${fmt(p.cash)}.</p>` : '';
-  soft(S.phase !== 'debt');
+  soft(true);
   openModal(`<div class="sheet"><h2>${esc(possessive(p.name))} property</h2>${debt}<p>Cash <b>${fmt(p.cash)}</b> · Worth <b>${fmt(H.netWorth(S,k))}</b>${S.steady ? ' · Leases <b>+' + fmt(H.income(S,k)) + '/round</b>' : ''}</p><p>Build evenly across a full set. Sell storeys for half price.</p><div class="list">${rows || '<p>No property yet. Go buy something lah!</p>'}</div><div class="row"><button class="big" id="x">${S.phase === 'debt' ? 'Back' : 'Done'}</button></div></div>`, (m) => {
-    $('#x', m).onclick = () => { closeModal(); if (after) after(); else if (S.phase === 'debt') debtSheet(); };
+    const back = () => { if (after) after(); else if (S.phase === 'debt') debtSheet(); };
+    modalCancel = back;
+    $('#x', m).onclick = () => { closeModal(); back(); };
     m.querySelectorAll('[data-a]').forEach((el) => el.onclick = () => {
       const a = el.dataset.a, i = +a.slice(1);
       const fn = { b: H.build, s: H.sell, m: H.mortgage, u: H.unmortgage }[a[0]];
@@ -3160,7 +3202,7 @@ function debtSheet() {
   if (S.phase !== 'debt' || !S.debt || !isHuman(S.debt.p)) return;
   const d = S.debt, p = S.players[d.p];
   const to = d.to >= 0 ? S.players[d.to].name : 'the bank';
-  soft(false);
+  soft(true); modalOpt({ need: 'Tap Raise cash' });
   openModal(`<div class="sheet" style="max-width:420px"><h2>Aiyo, not enough cash!</h2><p>You owe <b>${fmt(d.amt)}</b> to ${esc(to)} for ${esc(d.reason)}. You have <b>${fmt(p.cash)}</b>.</p><p>Sell storeys or mortgage property to raise the rest.</p><div class="row"><button class="big" id="pay"${p.cash >= d.amt ? '' : ' disabled'}>Pay ${fmt(d.amt)}</button><button class="alt" id="mg">My property</button><button class="alt" id="auto">Raise it for me</button></div><div class="row"><button class="alt" id="gg" style="color:#555">Declare bankrupt</button></div></div>`, (m) => {
     $('#pay', m).onclick = () => { closeModal(); act(H.payDebt); };
     $('#mg', m).onclick = () => { closeModal(); manage(); };
@@ -3176,7 +3218,7 @@ function proposalSheet() {
   const names = (a) => a.map((i) => esc(H.SQ[i].name)).join(', ');
   const getsLine = o.give.length ? `<p>You get <b>${names(o.give)}</b>${o.cashGive ? ' and <b>' + fmt(o.cashGive) + '</b>' : ''}.</p>` : `<p>You get <b>${fmt(o.cashGive)}</b> cash.</p>`;
   const lines = ['Bro, I need this one to complete my set. Help lah!', 'Eh, you sell me this, I treat you kopi.', 'Swee deal for you. Confirm plus chop.', 'Sell to me lah, you keep it also no use.'];
-  soft(false);
+  soft(true); modalOpt({ need: 'Tap See the offer' });
   openModal(`<div class="sheet" style="max-width:440px"><div class="row" style="margin:0"><div style="width:44px;height:44px">${Art.token(from.token)}</div><h2 style="margin:0">${esc(from.name)} wants a deal</h2></div><div class="reply">"${lines[(S.turns + o.get[0]) % lines.length]}"</div>${humans() > 1 ? '<p>' + esc(me.name) + ', this offer is for you.</p>' : ''}<p>They want <b>${names(o.get)}</b>.</p>${getsLine}<div class="row"><button class="big" id="y">Deal</button><button class="alt" id="n">No thanks</button></div></div>`, (m) => {
     $('#y', m).onclick = () => { closeModal(); act(H.answerProposal, true); };
     $('#n', m).onclick = () => { closeModal(); act(H.answerProposal, false); };
@@ -3299,8 +3341,8 @@ function rulesHTML() {
   return howToHTML() + (steady ? '<p class="setNote"><b>Steady rent is on</b>At the end of each round, including the last, the bank pays 1% of each unmortgaged home’s price, 2% for a full set, 3–6% for 1–4 storeys and 8% for a tower. Payments round to $10k. Landing rent drops 35% from three storeys up. Only landing rent gets news and final bonuses.</p>' : '') + `<details class="more"><summary>All the rules</summary>${fullRulesHTML()}</details>`;
 }
 function showHowTo(after) {
-  soft(false);
-  openModal(`<div class="sheet" style="max-width:440px"><h2>How to play</h2>${rulesHTML()}<div class="row"><button class="big" id="x">Let's go!</button></div></div>`, (m) => { $('#x', m).onclick = () => { prefs.tut = 1; store.set(PREFS, prefs); closeModal(); if (after) after(); }; });
+  soft(true);
+  openModal(`<div class="sheet" style="max-width:440px"><h2>How to play</h2>${rulesHTML()}<div class="row"><button class="big" id="x">Let's go!</button></div></div>`, (m) => { const go = () => { prefs.tut = 1; store.set(PREFS, prefs); if (after) after(); }; modalCancel = go; $('#x', m).onclick = () => { closeModal(); go(); }; });
 }
 // one-line tips the first time something happens in a game
 let TIPS_SEEN = new Set();
@@ -3417,7 +3459,7 @@ function gameOver() {
   const w = S.players[S.winner];
   const steps = rank.length, gap = 0.9, roll = gap * (steps - 1) + 1.4;
   const roasts = roastAll(rank);
-  soft(false);
+  soft(false); modalOpt({ peek: true });
   openModal(`<div class="sheet over" style="max-width:440px;text-align:center"><div class="kingtok" style="width:70px;height:70px;margin:0 auto">${Art.token(w.token)}</div><h2 class="ovh"><span class="wait">And the richest one is...</span><span class="won">${esc(H.say(w.name, 'win'))}!</span></h2><div class="list">${rank.map((r, n) => `<div class="li rv" style="border-left-color:${r.p.color};animation-delay:${(n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2)}s"><div class="t" style="text-align:left"><b>${n + 1}. ${esc(r.p.name)}</b><small class="roast"><b>${esc(roasts[r.k][0])}.</b> ${esc(roasts[r.k][1])}</small><small>${r.p.out ? 'Bankrupt, GG' : 'Worth <b class="cnt" data-v="' + r.v + '" data-d="' + (n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2) + '">$0</b>'}</small>${r.p.out ? '' : `<small class="breakdown">${fmt(r.p.cash)} cash + ${fmt(r.v - r.p.cash)} property${S.steady ? ' · Lease earnings ' + fmt(r.p.leases || 0) : ''}</small>`}</div></div>`).join('')}</div>${dailyResult()}<div class="tallywrap rv" style="animation-delay:${(roll + 1.8).toFixed(2)}s">${tallyHTML(S.players.map((p) => p.name), w.name)}</div>${NET && !NET.host ? '<p class="wait">The host can start a rematch.</p><div class="row" style="justify-content:center"><button class="alt" id="set">Leave room</button></div>' : `<div class="row" style="justify-content:center"><button class="big" id="again">Rematch</button><button class="alt" id="share">Share result</button><button class="alt" id="set">${NET ? 'Close room' : 'Change players'}</button></div>`}</div>`, (m) => {
     m.querySelectorAll('.cnt').forEach((c) => countUp(c, +c.dataset.v, +c.dataset.d * 1000, 900));
     const sh = $('#share', m);
@@ -3459,6 +3501,7 @@ function charSheet(seats, k, done) {
       b.classList.add('pop');
       setTimeout(() => { soft(false); closeModal(); done(); }, 380);
     });
+    modalCancel = () => { soft(false); done(); };
     $('#cx', m).onclick = () => { soft(false); closeModal(); done(); };
   });
 }
@@ -3646,7 +3689,7 @@ function ballotSheet(done) {
 function gambleSheet() {
   if (!S || S.phase !== 'gamble' || !S.gamble || modal.classList.contains('show')) return;
   const g = S.gamble, c = H.KOPI[g.idx], pl = S.players[g.p];
-  soft(false);
+  soft(true); modalOpt({ need: 'Tap See the lobang' });
   openModal(`<div class="cardbox kopi lobang">${Art.svg(Art.ICON.kopi())}<h3>${esc(c.title)}</h3><p>${humans() > 1 ? '<b>' + esc(pl.name) + ':</b> ' : ''}${esc(c.text)}</p><p class="odds">Cost ${fmt(g.cost)}${g.half ? ' (half price, Kopitiam Insider)' : ''} · Win ${fmt(g.prize)} · Cash ${fmt(pl.cash)}</p><div class="row"><button class="big" id="yes">${esc(c.yes)}</button><button class="alt" id="no">${esc(c.no)}</button></div></div>`, (m) => {
     $('#yes', m).onclick = () => { closeModal(); act(H.gamble, true); };
     $('#no', m).onclick = () => { closeModal(); act(H.gamble, false); };
@@ -3669,15 +3712,17 @@ function aucBody(note) {
     <div class="aucBid"><small>Top bid</small><b>${a.bid ? fmt(a.bid) : 'No bids yet'}</b>${lead ? `<span class="lead" style="--pc:${lead.color}">${Art.token(lead.token)}${esc(lead.name)}</span>` : ''}</div>
     <div class="aucWho">${a.in.map((p) => `<span class="${p === a.in[a.at] ? 'now' : ''}" style="--pc:${S.players[p].color}">${Art.token(S.players[p].token)}</span>`).join('')}</div>${note || ''}`;
 }
+let aucHidden = -1;
 function aucShow() {
   if (!S || !S.auc) return;
   const box = $('.aucSheet', modal);
   if (box && box.dataset.live === '1') { box.innerHTML = '<div class="aucLive">' + aucBody() + '</div>'; box.dataset.live = '1'; return; }
-  if (modal.classList.contains('show')) return;
+  if (modal.classList.contains('show') || aucHidden === S.auc.i) return;
   soft(true);
   openModal(`<div class="sheet aucSheet" data-live="1"><div class="aucLive">${aucBody()}</div></div>`);
+  modalCancel = () => { aucHidden = S && S.auc ? S.auc.i : -1; };
 }
-function aucClose() { const box = $('.aucSheet', modal); if (box) closeModal(); }
+function aucClose() { aucHidden = -1; const box = $('.aucSheet', modal); if (box) closeModal(); }
 function auctionSheet() {
   if (!S || S.phase !== 'auction') return;
   const k = H.aucBidder(S), pl = S.players[k], a = S.auc;
@@ -3685,7 +3730,7 @@ function auctionSheet() {
   const live = $('.aucSheet', modal); if (live) closeModal();
   if (modal.classList.contains('show')) return;
   const can = (x) => pl.cash >= a.bid + x;
-  soft(false);
+  soft(true); modalOpt({ need: 'Tap Open auction' });
   openModal(`<div class="sheet aucSheet"><h3 class="aucTitle">Auction${humans() > 1 ? ' · ' + esc(pl.name) + "'s turn" : ''}</h3>${aucBody(`<p class="aucCash">You have ${fmt(pl.cash)}</p>`)}
     <div class="row aucBtns"><button class="go" id="a1"${can(H.AUC_STEP) ? '' : ' disabled'}>Bid ${fmt(a.bid + H.AUC_STEP)}</button><button class="go" id="a5"${can(500) ? '' : ' disabled'}>Bid ${fmt(a.bid + 500)}</button><button class="alt" id="aout">Drop out</button></div></div>`, (m) => {
     $('#a1', m).onclick = () => { Snd.click(); closeModal(); act(H.aucBid, H.AUC_STEP); };
@@ -3698,7 +3743,7 @@ function auctionSheet() {
 function stallSheet() {
   if (!S || S.phase !== 'stall' || !isHuman(S.turn) || modal.classList.contains('show')) return;
   const pl = S.players[S.turn], can = pl.cash >= H.GRAB;
-  soft(false);
+  soft(true); modalOpt({ need: 'Tap Grab or Wait below' });
   openModal(`<div class="cardbox stallbox"><div class="bigemo">\u{1F687}</div><h3>MRT breakdown again?!</h3><p>${humans() > 1 ? '<b>' + esc(pl.name) + ':</b> ' : ''}The train is stuck. What do you do?</p>
     <div class="row"><button class="go" id="sg"${can ? '' : ' disabled'}>\u{1F695} Take a Grab<small>Pay ${fmt(H.GRAB)} and roll as usual</small></button><button class="alt" id="sw">\u{1F687} Wait for the train<small>No move, get ${fmt(H.WAIT_PAY)}</small></button></div>${can ? '' : '<p class="hintc">Not enough cash for a Grab.</p>'}</div>`, (m) => {
     $('#sg', m).onclick = () => { closeModal(); act(H.stallChoice, true); };
@@ -3715,7 +3760,7 @@ function coeSheet() {
   const cap = Math.max(0, Math.min(H.COE_MAX, Math.floor(pl.cash / H.COE_STEP) * H.COE_STEP));
   const ask = () => {
     let v = Math.min(cap, Math.round(cap * 0.2 / H.COE_STEP) * H.COE_STEP);
-    soft(false);
+    soft(true); modalOpt({ need: 'Tap Place secret bid' });
     openModal(`<div class="sheet coeSheet"><h3>COE bidding war${humans() > 1 ? ' \u00b7 ' + esc(pl.name) : ''}</h3><p>Bid in secret. Top bid pays and wins <b>${H.COE_PRIZE} Pick 1 of 2 rolls</b>. Everyone else pays nothing.</p>
       <div class="coeWhat"><b>What is Pick 1 of 2 rolls?</b> On your turn you roll the dice twice, see where each roll lands you, and choose the better one. Dodge big rent or land on the place you want. You can use one on each of your next ${H.COE_PRIZE} turns.</div>
       <div class="coeAmt" id="cv">${fmt(v)}</div><input type="range" id="cr" min="0" max="${cap}" step="${H.COE_STEP}" value="${v}" aria-label="Your bid"${cap ? '' : ' disabled'}>
@@ -3794,10 +3839,9 @@ function twoInfo() {
 }
 function chooseSheet() {
   if (!S || S.phase !== 'choose' || !S.choice || modal.classList.contains('show')) return;
-  soft(true);
-  openModal(`<div class="sheet choiceSheet"><h2>Pick 1 of 2 rolls</h2><p>Tap the roll you want to use.</p>${choiceHTML(S.turn, S.choice)}<button class="seeB" id="seeB">See the board first</button></div>`, (m) => {
+  soft(true); modalOpt({ need: 'Tap See both rolls' });
+  openModal(`<div class="sheet choiceSheet"><h2>Pick 1 of 2 rolls</h2><p>Tap the roll you want to use.</p>${choiceHTML(S.turn, S.choice)}</div>`, (m) => {
     m.querySelectorAll('[data-r]').forEach((b) => b.onclick = () => { Snd.click(); closeModal(); act(H.chooseRoll, +b.dataset.r); });
-    $('#seeB', m).onclick = () => { Snd.click(); closeModal(); msg('Tap See both rolls when you are ready to pick'); };
   });
 }
 async function botChoiceShow(e) {

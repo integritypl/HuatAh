@@ -1287,12 +1287,19 @@ var Huat = (() => {
     }
     return null;
   }
+  // A human offers a deal to another human on a different phone (online play).
+  function propose(s, o) {
+    if (s.phase === 'deal' || !tradeValid(s, o) || s.players[o.to].kind === 'bot') return [];
+    s.proposal = Object.assign({}, o, { back: s.phase });
+    s.phase = 'deal';
+    return [{ t: 'proposal', o: s.proposal }];
+  }
   function answerProposal(s, yes) {
     const ev = [];
     if (s.phase !== 'deal' || !s.proposal) return ev;
     const o = s.proposal;
     s.proposal = null;
-    s.phase = 'roll';
+    s.phase = o.back || 'roll';
     if (yes) ev.push(...applyTrade(s, o));
     else ev.push({ t: 'log', text: s.players[o.to].name + ' said no to ' + s.players[o.from].name + '.' });
     return ev;
@@ -1312,7 +1319,7 @@ var Huat = (() => {
 
   return {
     SQ, N, GROUPS, NEWS_ROUNDS, POWERS, pw, priceFor, bailFor, aucBid, aucBidder, AUC_STEP, timeLeft, gamble, wild, SABS, SAB_MAX, giveSab, useSab, canSab, rollTwo, chooseRoll, destCost, destOf, haggle, withExtra, GROUP_SQ, MRT_COLORS, ANG, KOPI, NEWS, TEKONG, HAWKER, GOTEKONG, ANG_POOL, pickAng, ITEMS, useItem, giveItem, behind, finalRound, PAYDAY, START_CASH, BAIL, LEVEL_NAMES, MRT_RENT,
-    newGame, answerProposal, roll, buy, decline, endTurn, build, sell, mortgage, unmortgage, jailPay, jailCard, payDebt, giveUp, autoRaise,
+    newGame, propose, answerProposal, roll, buy, decline, endTurn, build, sell, mortgage, unmortgage, jailPay, jailCard, payDebt, giveUp, autoRaise,
     applyTrade, tradeValid, botJudge, botStep, rentFor, canBuild, canSell, canMortgage, canUnmortgage, mortValue, unmortCost,
     setPlan, buildSet, landingRent, deedRent, income, lease, say, netWorth, liquidValue, groupOwned, fmt, BUYABLE, alive, finish,
   };

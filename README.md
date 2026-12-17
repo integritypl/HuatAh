@@ -14,6 +14,14 @@ Tick **Steady rent** on the setup screen for a 10- or 25-round game. Leave it of
 
 Each round ends with a bank payment to every player for their unmortgaged homes. The payment is based on list price, rounded to the nearest $10k per home. A single property earns 1%, a complete set earns 2%, one to four storeys earn 3–6%, and a tower earns 8%. Buildings of three storeys or more charge about 35% less landing rent. News and final-round multipliers affect landing rent only.
 
+### What's new in 1.6
+
+- **Play online with friends:** each person on their own phone. One player taps **Play online**, then **Host a room** and shares the 4-letter code (or the invite link). Friends type the code to join. The host can add bots to fill seats, up to 4 players.
+- The host's phone runs the game; everyone else's taps go to the host, and every move is sent back to all phones.
+- If someone leaves, a bot plays for them. If the host drops, the others can finish the game with bots.
+- **Every piece moves at the same speed** now.
+- Online play uses [PeerJS](https://peerjs.com) (MIT licence, see `peerjs.LICENSE.txt`) and its free public service to connect phones.
+
 ### What's new in 1.5
 
 - **Calmer look:** one neutral board, with colour only for colour sets and owners. Special squares show just their name and picture; tap any square for details.

@@ -528,6 +528,20 @@ body:has(.sheet.over) #banner,body:has(.sheet.over) .float{display:none}
 .cc .pow{display:block;font:700 11px/1.25 Nunito,sans-serif;color:#7a3cc2;font-style:normal;margin-top:3px}
 .pricebig .was{font-size:14px;text-decoration:line-through;opacity:.6}
 .steady.chaos b{color:#b5121a}
+button.online{display:flex;flex-direction:column;align-items:flex-start;width:100%;margin-top:10px;padding:10px 14px;border-radius:14px;background:#2f7de1;border:3px solid #1b4f99;color:#fff;text-align:left;min-height:56px}
+button.online b{font:800 17px 'Baloo 2',sans-serif}button.online small{font:700 12px/1.25 Nunito,sans-serif;opacity:.92}
+.sheet.online{max-width:420px}
+.sheet.online .me{display:flex;gap:10px;align-items:center;margin:8px 0 12px}
+.sheet.online .me .chr{width:52px;height:52px;padding:2px;border-radius:12px;flex:none;background:#fff;border:2px solid #d9cbb3}
+.sheet.online input{font:800 18px Nunito,sans-serif;border:2px solid #d9cbb3;border-radius:10px;padding:10px 12px;width:100%;min-width:0;background:#fff;color:var(--ink)}
+.sheet.online #hostB{width:100%}
+.sheet.online .or{text-align:center;font:700 13px Nunito,sans-serif;color:#7a6a58;margin:14px 0 8px}
+.sheet.online .joinRow{display:flex;gap:8px}.sheet.online .joinRow input{text-transform:uppercase;letter-spacing:6px;text-align:center;font-size:22px}
+.sheet.online .err{min-height:20px;margin:8px 0 0;font:700 14px Nunito,sans-serif;color:#b42318}
+.roomcode{font:800 54px/1 'Baloo 2',sans-serif;letter-spacing:12px;text-align:center;margin:6px 0 10px;padding:10px 0 6px 12px;border-radius:14px;background:#fff6c9;border:3px dashed #a86a00;color:#2b1d12}
+.sheet.lobby .wait,.sheet .wait{text-align:center;color:#7a6a58;font:700 14px Nunito,sans-serif}
+.botsRow{display:flex;gap:8px;align-items:center;margin:10px 0}.botsRow span{font:800 15px Nunito,sans-serif;margin-right:4px}
+.botsRow button{min-width:44px;min-height:40px;border-radius:10px;background:#fff;border:2px solid #d9cbb3;font:800 16px Nunito,sans-serif}.botsRow button.on{background:#2f7de1;border-color:#1b4f99;color:#fff}
 button.daily{display:flex;flex-direction:column;align-items:flex-start;width:100%;margin-top:10px;padding:10px 14px;border-radius:14px;background:linear-gradient(135deg,#ffd24a,#ff9f43);border:3px solid #a86a00;color:#2b1d12;text-align:left;min-height:56px}
 button.daily b{font:800 17px 'Baloo 2',sans-serif}button.daily small{font:700 12px/1.25 Nunito,sans-serif}
 .dailyRes{margin:10px 0;padding:10px;border-radius:12px;background:#fff6c9;border:2px solid #a86a00;color:#2b1d12}
@@ -1877,12 +1891,19 @@ var Huat = (() => {
     }
     return null;
   }
+  // A human offers a deal to another human on a different phone (online play).
+  function propose(s, o) {
+    if (s.phase === 'deal' || !tradeValid(s, o) || s.players[o.to].kind === 'bot') return [];
+    s.proposal = Object.assign({}, o, { back: s.phase });
+    s.phase = 'deal';
+    return [{ t: 'proposal', o: s.proposal }];
+  }
   function answerProposal(s, yes) {
     const ev = [];
     if (s.phase !== 'deal' || !s.proposal) return ev;
     const o = s.proposal;
     s.proposal = null;
-    s.phase = 'roll';
+    s.phase = o.back || 'roll';
     if (yes) ev.push(...applyTrade(s, o));
     else ev.push({ t: 'log', text: s.players[o.to].name + ' said no to ' + s.players[o.from].name + '.' });
     return ev;
@@ -1902,7 +1923,7 @@ var Huat = (() => {
 
   return {
     SQ, N, GROUPS, NEWS_ROUNDS, POWERS, pw, priceFor, bailFor, aucBid, aucBidder, AUC_STEP, timeLeft, gamble, wild, SABS, SAB_MAX, giveSab, useSab, canSab, rollTwo, chooseRoll, destCost, destOf, haggle, withExtra, GROUP_SQ, MRT_COLORS, ANG, KOPI, NEWS, TEKONG, HAWKER, GOTEKONG, ANG_POOL, pickAng, ITEMS, useItem, giveItem, behind, finalRound, PAYDAY, START_CASH, BAIL, LEVEL_NAMES, MRT_RENT,
-    newGame, answerProposal, roll, buy, decline, endTurn, build, sell, mortgage, unmortgage, jailPay, jailCard, payDebt, giveUp, autoRaise,
+    newGame, propose, answerProposal, roll, buy, decline, endTurn, build, sell, mortgage, unmortgage, jailPay, jailCard, payDebt, giveUp, autoRaise,
     applyTrade, tradeValid, botJudge, botStep, rentFor, canBuild, canSell, canMortgage, canUnmortgage, mortValue, unmortCost,
     setPlan, buildSet, landingRent, deedRent, income, lease, say, netWorth, liquidValue, groupOwned, fmt, BUYABLE, alive, finish,
   };
@@ -2009,6 +2030,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let S = null;               // engine state
 let disp = { cash: [], pos: [] };
 let busy = false, botTimer = 0;
+let NET = null;             // online room: { host, me, code, ... }
 let prefs = Object.assign({ sound: true, speed: 1, seats: null, len: 25, style: 'kiasu', tips: true, tut: 0, auctions: true, powers: true, chaos: false, watch: true }, store.get(PREFS) || {});
 if (prefs.ballot == null) prefs.ballot = true;
 let L = { cs: 42, cw: 42, ch: 42, land: true };
@@ -2398,7 +2420,9 @@ function setDice(d, anim) {
 }
 function msg(t) { const m = $('#msg .tx'); if (m) m.textContent = t; }
 function renderAll() { renderCells(); renderPlayers(); setDice(S.dice, false); renderActs(); renderSpot(); renderFeed(); renderTicker(); }
-const isHuman = (k) => !!(S && k != null && S.players[k] && S.players[k].kind !== 'bot');
+// isHuman means 'played on this phone'. Online, other people's seats count as remote.
+const isHuman = (k) => !!(S && k != null && S.players[k] && S.players[k].kind !== 'bot' && (!NET || NET.me === k));
+const isBot = (k) => !!(S && k != null && S.players[k] && S.players[k].kind === 'bot');
 const humans = () => S.players.filter((p) => p.kind !== 'bot' && !p.out).length;
 
 function renderActs() {
@@ -2408,12 +2432,13 @@ function renderActs() {
   const p = S.players[S.turn];
   if (S.phase === 'auction') {
     const k = H.aucBidder(S);
-    if (!isHuman(k)) { msg('Auction for ' + H.SQ[S.auc.i].name + '...'); return; }
+    if (!isHuman(k)) { msg('Auction for ' + H.SQ[S.auc.i].name + (isBot(k) ? '...' : ': waiting for ' + S.players[k].name)); return; }
     msg((humans() > 1 ? S.players[k].name + ': your bid' : 'Your bid') + ' for ' + H.SQ[S.auc.i].name);
     const b0 = document.createElement('button'); b0.className = 'big go'; b0.dataset.k = 'auction'; b0.textContent = 'Open auction'; b0.onclick = () => { Snd.click(); auctionSheet(); }; a.appendChild(b0);
     return;
   }
-  if (!isHuman(S.turn)) { msg(p.name + ' is thinking...'); return; }
+  if (S.phase === 'deal' && S.proposal && !isHuman(S.proposal.to)) { msg('Waiting for ' + S.players[S.proposal.to].name + ' to answer the deal...'); return; }
+  if (!isHuman(S.turn)) { msg(isBot(S.turn) ? p.name + ' is thinking...' : 'Waiting for ' + p.name + '...'); return; }
   const b = (label, fn, cls = '', dis = false, key = '', icon = '') => { const x = document.createElement('button'); x.innerHTML = (icon ? Art.svg(icon, '0 0 24 24') : '') + '<span>' + esc(label) + '</span>'; x.className = cls; x.disabled = dis; if (key) x.dataset.k = key; x.onclick = () => { Snd.click(); fn(); }; a.appendChild(x); };
   const extras = () => { b('Property', manage, 'sm', false, 'prop', IC_HOUSE); b('Trade', trade, 'sm', false, 'trade', IC_SWAP); };
   const sabBtn = (pl) => { const n = (pl.sabs || []).filter((x) => !H.SABS[x].passive).length; if (n) b('Sabotage (' + n + ')', sabSheet, 'sm sab', false, 'sab'); };
@@ -2434,8 +2459,8 @@ function renderActs() {
   } else if (S.phase === 'end') {
     if (S.again) {
       msg('Doubles! Roll again.');
-      b('Roll again', () => act(s => [...H.endTurn(s), ...H.roll(s)]), 'big go', false, 'roll', IC_DIE);
-      if (!p.jail && p.item && p.item !== 'shield') b('Use ' + H.ITEMS[p.item].name, () => act(s => [...H.endTurn(s), ...H.useItem(s)]), 'sm item', false, 'item');
+      b('Roll again', () => act(CMD_X.rollAgain), 'big go', false, 'roll', IC_DIE);
+      if (!p.jail && p.item && p.item !== 'shield') b('Use ' + H.ITEMS[p.item].name, () => act(CMD_X.itemAgain), 'sm item', false, 'item');
     }
     else { b('End turn', () => act(H.endTurn), 'big', false, 'end'); msg('All done? Tap End turn.'); }
     sabBtn(p);
@@ -2527,10 +2552,10 @@ async function play(ev) {
         let k = e.from;
         while (k !== e.to) {
           k = e.back ? (k - 1 + H.N) % H.N : (k + 1) % H.N;
-          disp.pos[e.p] = k; placeTok(e.p, true); Snd.step(); await W(isHuman(e.p) ? 140 : 260);
+          disp.pos[e.p] = k; placeTok(e.p, true); Snd.step(); await W(220);
         }
         placeAll(); hl(e.to); renderSpot(e.p);
-        await W(isHuman(e.p) ? 150 : 600); break;
+        await W(450); break;
       }
       case 'cash': {
         disp.cash[e.p] += e.d;
@@ -2674,34 +2699,45 @@ async function play(ev) {
 }
 function sync() { disp.cash = S.players.map((p) => p.cash); disp.pos = S.players.map((p) => p.pos); }
 
+const CMD_X = {
+  rollAgain: (s) => [...H.endTurn(s), ...H.roll(s)],
+  itemAgain: (s) => [...H.endTurn(s), ...H.useItem(s)],
+};
 async function act(fn, ...args) {
   if (busy) return;
+  if (NET && !NET.host) { netSend({ t: 'cmd', c: cmdName(fn), a: args }); busy = true; renderActs(); return; }
   busy = true; renderActs();
   try {
     const ev = fn(S, ...args) || [];
+    if (NET && NET.host) netBcast({ t: 'ev', ev, S });
     await play(ev);
   } finally {
     busy = false; sync(); renderAll(); placeAll(); save(); next();
+    if (NET && NET.host) setTimeout(netDrain, 0);
   }
 }
 function next() {
   clearTimeout(botTimer);
   if (!S) return;
   if (S.phase === 'over') { store.del(SAVE); gameOver(); return; }
-  if (S.phase === 'deal' && S.proposal) { proposalSheet(); return; }
+  const runsBots = !NET || NET.host;
+  if (S.phase === 'deal' && S.proposal) { if (isHuman(S.proposal.to)) proposalSheet(); return; }
   if (S.phase === 'auction') {
-    if (!isHuman(H.aucBidder(S))) { botTimer = setTimeout(() => act(H.botStep), 500 / (prefs.speed * BOT_X)); return; }
-    auctionSheet(); return;
+    const b = H.aucBidder(S);
+    if (isBot(b)) { if (runsBots) botTimer = setTimeout(() => act(H.botStep), 500 / (prefs.speed * BOT_X)); return; }
+    if (isHuman(b)) auctionSheet();
+    return;
   }
   const k = S.turn;
-  if (!isHuman(k)) { const fresh = S.phase === 'roll' && !S.again; botTimer = setTimeout(() => act(H.botStep), (fresh ? 1100 : 650) / (prefs.speed * BOT_X)); return; }
+  if (isBot(k)) { if (runsBots) { const fresh = S.phase === 'roll' && !S.again; botTimer = setTimeout(() => act(H.botStep), (fresh ? 1100 : 650) / (prefs.speed * BOT_X)); } return; }
+  if (!isHuman(k)) return;
   if (S.phase === 'buy') showBuy();
   else if (S.phase === 'pick') pickSheet();
   else if (S.phase === 'gamble') gambleSheet();
   else if (S.phase === 'choose') chooseSheet();
   else if (S.phase === 'debt') debtSheet();
 }
-function save() { if (S && S.phase !== 'over') store.set(SAVE, S); }
+function save() { if (S && S.phase !== 'over' && !NET) store.set(SAVE, S); }
 
 // ---------------- Modals ----------------
 const modal = $('#modal');
@@ -2848,7 +2884,7 @@ const TALK = {
 };
 let lastTalk = 0;
 function botSay(k, kind, force) {
-  if (!S || k == null || isHuman(k) || !TALK[kind]) return;
+  if (!S || k == null || !isBot(k) || !TALK[kind]) return;
   const now = Date.now();
   if (!force && (now - lastTalk < 3500 / prefs.speed || Math.random() > 0.65)) return;
   lastTalk = now;
@@ -2856,7 +2892,7 @@ function botSay(k, kind, force) {
   botTalk(k, line);
 }
 function botTalk(k, line) {
-  if (!S || k == null || isHuman(k)) return;
+  if (!S || k == null || !isBot(k)) return;
   lastTalk = Date.now();
   const pl = $('#pl' + k); if (!pl) return;
   pl.querySelectorAll('.bub').forEach((b) => b.remove());
@@ -2917,7 +2953,9 @@ function manage(after) {
       const a = el.dataset.a, i = +a.slice(1);
       const fn = { b: H.build, s: H.sell, m: H.mortgage, u: H.unmortgage }[a[0]];
       const scroll = $('.sheet', m).scrollTop;
+      if (NET && !NET.host) { NET.onState = () => manage(after); netSend({ t: 'mg', a }); return; }
       const ev = a[0] === 'g' ? H.buildSet(S, a.slice(1)) : fn(S, i, k);
+      if (NET) netBcast({ t: 'st', S });
       ev.forEach((e) => { if (e.t === 'cash') floatText(k, (e.d > 0 ? '+' : '-') + fmt(Math.abs(e.d)), e.d > 0 ? '#16a34a' : '#c8102e'); });
       if (a[0] === 'b' || a[0] === 'g') { Snd.build(); ev.filter(e => e.t === 'build').forEach(e => pulse(e.i)); } else Snd.coin();
       sync(); renderCells(); renderPlayers(); save();
@@ -2934,7 +2972,10 @@ function debtSheet() {
   openModal(`<div class="sheet" style="max-width:420px"><h2>Aiyo, not enough cash!</h2><p>You owe <b>${fmt(d.amt)}</b> to ${esc(to)} for ${esc(d.reason)}. You have <b>${fmt(p.cash)}</b>.</p><p>Sell storeys or mortgage property to raise the rest.</p><div class="row"><button class="big" id="pay"${p.cash >= d.amt ? '' : ' disabled'}>Pay ${fmt(d.amt)}</button><button class="alt" id="mg">My property</button><button class="alt" id="auto">Raise it for me</button></div><div class="row"><button class="alt" id="gg" style="color:#555">Declare bankrupt</button></div></div>`, (m) => {
     $('#pay', m).onclick = () => { closeModal(); act(H.payDebt); };
     $('#mg', m).onclick = () => { closeModal(); manage(); };
-    $('#auto', m).onclick = () => { H.autoRaise(S, d.p, d.amt, []); sync(); renderAll(); save(); debtSheet(); };
+    $('#auto', m).onclick = () => {
+      if (NET && !NET.host) { NET.onState = debtSheet; netSend({ t: 'auto' }); return; }
+      H.autoRaise(S, d.p, d.amt, []); if (NET) netBcast({ t: 'st', S }); sync(); renderAll(); save(); debtSheet();
+    };
     $('#gg', m).onclick = () => { closeModal(); act(H.giveUp); };
   });
 }
@@ -3029,6 +3070,8 @@ function trade() {
           const r = H.botJudge(S, o);
           if (r.ok) { closeModal(); act(H.applyTrade, o); banner('Deal!', P.name + ': "' + r.why + '"', 'good'); }
           else { st.reply = r.why; st.ask = r.ask > 0 ? r.ask : 0; st.final = false; Snd.bad(); draw(); }
+        } else if (NET) {
+          closeModal(); act(H.propose, o); banner('Offer sent', 'Waiting for ' + P.name + ' to answer.', 'good');
         } else {
           openModal(`<div class="sheet" style="max-width:420px"><h2>Pass the phone to ${esc(P.name)}</h2><p>${esc(me.name)} offers ${o.give.map((i) => esc(H.SQ[i].name)).concat(o.cashGive ? [fmt(o.cashGive)] : []).join(', ') || 'nothing'} for ${o.get.map((i) => esc(H.SQ[i].name)).concat(o.cashGet ? [fmt(o.cashGet)] : []).join(', ') || 'nothing'}.</p><div class="row"><button class="big" id="y">Accept</button><button class="alt" id="n">Reject</button></div></div>`, (m2) => {
             $('#y', m2).onclick = () => { closeModal(); act(H.applyTrade, o); };
@@ -3088,7 +3131,7 @@ function menu() {
     $('#spd', m).onclick = () => { prefs.speed = prefs.speed === 1 ? 2 : prefs.speed === 2 ? 4 : 1; store.set(PREFS, prefs); const b = $('#bSpeed'); if (b) b.textContent = prefs.speed + 'x'; menu(); };
     $('#quit', m).onclick = () => {
       openModal(`<div class="sheet" style="max-width:360px"><h2>Start over?</h2><p>This game will be lost.</p><div class="row"><button class="big" id="y">New game</button><button class="alt" id="n">Keep playing</button></div></div>`, (m2) => {
-        $('#y', m2).onclick = () => { closeModal(); clearTimeout(botTimer); store.del(SAVE); S = null; setup(); };
+        $('#y', m2).onclick = () => { closeModal(); clearTimeout(botTimer); if (NET) netLeave(); else store.del(SAVE); S = null; busy = false; setup(); };
         $('#n', m2).onclick = closeModal;
       });
     };
@@ -3141,9 +3184,10 @@ function gameOver() {
   const capFor = (r, n) => r.p.out ? 'Bankrupt, GG' : n === 0 ? CAP[0] : n === rank.length - 1 ? CAP[3] : CAP[Math.min(n, 2)];
   const steps = rank.length, gap = 0.55, roll = gap * (steps - 1) + 0.9;
   soft(false);
-  openModal(`<div class="sheet over" style="max-width:440px;text-align:center"><div class="kingtok" style="width:70px;height:70px;margin:0 auto">${Art.token(w.token)}</div><h2 class="ovh"><span class="wait">And the richest one is...</span><span class="won">${esc(H.say(w.name, 'win'))}!</span></h2><div class="list">${rank.map((r, n) => `<div class="li rv" style="border-left-color:${r.p.color};animation-delay:${(n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2)}s"><div class="t" style="text-align:left"><b>${n + 1}. ${esc(r.p.name)}</b><small>${capFor(r, n)}${r.p.out ? '' : ' · worth ' + fmt(r.v)}</small>${r.p.out ? '' : `<small class="breakdown">${fmt(r.p.cash)} cash + ${fmt(r.v - r.p.cash)} property${S.steady ? ' · Lease earnings ' + fmt(r.p.leases || 0) : ''}</small>`}</div></div>`).join('')}</div>${awardsHTML(roll + 0.6)}${dailyResult()}<div class="tallywrap rv" style="animation-delay:${(roll + 1.8).toFixed(2)}s">${tallyHTML(S.players.map((p) => p.name), w.name)}</div><div class="row" style="justify-content:center"><button class="big" id="again">Rematch</button><button class="alt" id="set">Change players</button></div></div>`, (m) => {
-    $('#again', m).onclick = () => { closeModal(); track('rematch', 'Rematch'); if (lastCfg && lastCfg.daily) startDaily(lastCfg.players.map((p) => ({ name: p.name, kind: p.kind, token: p.token }))); else startGame(lastCfg); };
-    $('#set', m).onclick = () => { closeModal(); S = null; setup(); };
+  openModal(`<div class="sheet over" style="max-width:440px;text-align:center"><div class="kingtok" style="width:70px;height:70px;margin:0 auto">${Art.token(w.token)}</div><h2 class="ovh"><span class="wait">And the richest one is...</span><span class="won">${esc(H.say(w.name, 'win'))}!</span></h2><div class="list">${rank.map((r, n) => `<div class="li rv" style="border-left-color:${r.p.color};animation-delay:${(n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2)}s"><div class="t" style="text-align:left"><b>${n + 1}. ${esc(r.p.name)}</b><small>${capFor(r, n)}${r.p.out ? '' : ' · worth ' + fmt(r.v)}</small>${r.p.out ? '' : `<small class="breakdown">${fmt(r.p.cash)} cash + ${fmt(r.v - r.p.cash)} property${S.steady ? ' · Lease earnings ' + fmt(r.p.leases || 0) : ''}</small>`}</div></div>`).join('')}</div>${awardsHTML(roll + 0.6)}${dailyResult()}<div class="tallywrap rv" style="animation-delay:${(roll + 1.8).toFixed(2)}s">${tallyHTML(S.players.map((p) => p.name), w.name)}</div>${NET && !NET.host ? '<p class="wait">The host can start a rematch.</p><div class="row" style="justify-content:center"><button class="alt" id="set">Leave room</button></div>' : `<div class="row" style="justify-content:center"><button class="big" id="again">Rematch</button><button class="alt" id="set">${NET ? 'Close room' : 'Change players'}</button></div>`}</div>`, (m) => {
+    const ag = $('#again', m);
+    if (ag) ag.onclick = () => { closeModal(); track('rematch', 'Rematch'); if (NET && NET.host) { NET.guests.forEach((g) => { g.seat = null; }); hostStart(); } else if (lastCfg && lastCfg.daily) startDaily(lastCfg.players.map((p) => ({ name: p.name, kind: p.kind, token: p.token }))); else startGame(lastCfg); };
+    $('#set', m).onclick = () => { closeModal(); if (NET) netLeave(); S = null; setup(); };
     Snd.drumroll(roll);
     for (let n = steps - 1; n > 0; n--) setTimeout(() => Snd.reveal(), gap * (steps - 1 - n) * 1000);
     setTimeout(() => {
@@ -3204,6 +3248,7 @@ function setup() {
     <label class="steady chaos"><input type="checkbox" id="chaos" ${prefs.chaos ? 'checked' : ''}><span><b>Chaos Mode</b><small>News every 2 rounds, more wild events, sabotage cards for everyone.</small></span></label>
     <div class="opt">Bots <select id="sty"><option value="kiasu"${prefs.style === 'kiasu' ? ' selected' : ''}>Kiasu (buy everything)</option><option value="chill"${prefs.style === 'chill' ? ' selected' : ''}>Chill (keep more cash)</option></select></div></details>
     <div class="row"><button class="big" id="go">${prefs.len == 10 ? 'Start quick game' : prefs.len == 0 ? 'Start, no limit' : prefs.len == 25 ? 'Start full game' : 'Start'}</button><button class="ghost" id="rules">How to play</button></div>
+    <button class="online" id="online"><b>Play online with friends</b><small>Everyone on their own phone. Share a 4-letter room code.</small></button>
     <button class="daily" id="daily"><b>Daily challenge</b><small>${dailyLine()}</small></button></div></div>`;
     const hero = $('.hero', el);
     hero.innerHTML = `<svg viewBox="0 0 400 160" aria-hidden="true" style="background:linear-gradient(#ffe9b0,#ffd27a)">${Art.skyline().replace(/^<svg[^>]*>/, '<g transform="scale(.34) translate(0 270)">').replace('</svg>', '</g>')}${seats.map((s, k) => `<g transform="translate(${40 + k * 84} ${18 + (k % 2) * 16}) scale(1.6)">${Art.TOKENS[s.token].g}</g>`).join('')}</svg>`;
@@ -3223,6 +3268,7 @@ function setup() {
     const dly = $('#daily', el);
     if (dly) dly.onclick = () => { prefs.seats = seats; store.set(PREFS, prefs); startDaily(seats); };
     $('#sty', el).onchange = (e) => { prefs.style = e.target.value; };
+    $('#online', el).onclick = () => { prefs.seats = seats; store.set(PREFS, prefs); Snd.click(); onlineSheet(); };
     $('#rules', el).onclick = () => showHowTo();
     const rt = $('#rtally', el);
     if (rt) rt.onclick = () => { if (rt.dataset.sure) { store.del(WINS); Snd.click(); draw(); } else { rt.dataset.sure = '1'; rt.textContent = 'Tap again to reset'; } };
@@ -3419,9 +3465,320 @@ function sabSheet() {
   });
 }
 
+// ---------------- Online play (room codes) ----------------
+// One phone hosts and runs the game. Friends join with a 4-letter code and send their taps
+// to the host; the host plays every move and sends the result to everyone.
+// Phones connect directly (WebRTC) using the free public PeerJS service to find each other.
+const ROOM_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+const MAX_SEATS = 4;
+const CMD_OK = new Set(['roll', 'jailPay', 'jailCard', 'useItem', 'rollTwo', 'rollAgain', 'itemAgain', 'endTurn', 'buy', 'decline', 'pickAng', 'payDebt', 'giveUp', 'answerProposal', 'applyTrade', 'propose', 'gamble', 'aucBid', 'chooseRoll', 'useSab']);
+function cmdName(fn) {
+  for (const k in CMD_X) if (CMD_X[k] === fn) return k;
+  for (const k in H) if (H[k] === fn) return k;
+  return '';
+}
+const roomId = (code) => 'huatah-room-' + code.toLowerCase();
+const peerNet = {
+  load() {
+    if (window.Peer) return Promise.resolve();
+    return new Promise((ok, no) => {
+      const s = document.createElement('script');
+      s.src = 'peerjs.min.js'; s.onload = ok; s.onerror = () => no(new Error('load'));
+      document.head.appendChild(s);
+    });
+  },
+  wrap(c) { return { send: (m) => { try { c.send(m); } catch (e) { /* closed */ } }, on: (ev, f) => c.on(ev, f), close: () => { try { c.close(); } catch (e) { /* ignore */ } } }; },
+  async host(code, onConn) {
+    await this.load();
+    return new Promise((ok, no) => {
+      let open = false;
+      const peer = new window.Peer(roomId(code), { debug: 0 });
+      peer.on('open', () => { open = true; ok({ close: () => peer.destroy() }); });
+      peer.on('connection', (c) => c.on('open', () => onConn(this.wrap(c))));
+      peer.on('disconnected', () => { try { if (!peer.destroyed) peer.reconnect(); } catch (e) { /* ignore */ } });
+      peer.on('error', (e) => { if (!open) { peer.destroy(); no(e); } });
+    });
+  },
+  async join(code) {
+    await this.load();
+    return new Promise((ok, no) => {
+      let done = false;
+      const peer = new window.Peer({ debug: 0 });
+      const fail = (e) => { if (done) return; done = true; clearTimeout(t); peer.destroy(); no(e); };
+      const t = setTimeout(() => fail(new Error('timeout')), 20000);
+      peer.on('open', () => {
+        const c = peer.connect(roomId(code), { reliable: true, serialization: 'json' });
+        c.on('open', () => {
+          if (done) return; done = true; clearTimeout(t);
+          const w = this.wrap(c), cl = w.close;
+          w.close = () => { cl(); peer.destroy(); };
+          ok(w);
+        });
+        c.on('error', fail);
+      });
+      peer.on('error', fail);
+    });
+  },
+};
+const netLib = () => window.__huatNet || peerNet;
+const clone = (m) => JSON.parse(JSON.stringify(m));
+function netSend(m) { if (NET && !NET.host && NET.c) NET.c.send(clone(m)); }
+function netBcast(m) { if (!NET || !NET.host) return; const raw = clone(m); NET.guests.forEach((g) => g.c.send(raw)); }
+function actorNow() {
+  if (!S) return -1;
+  if (S.phase === 'auction') return H.aucBidder(S);
+  if (S.phase === 'deal' && S.proposal) return S.proposal.to;
+  if (S.phase === 'debt' && S.debt) return S.debt.p;
+  return S.turn;
+}
+function netLeave() {
+  if (!NET) return;
+  const n = NET; NET = null;
+  try {
+    if (n.host) { n.guests.forEach((g) => { g.c.send({ t: 'bye' }); setTimeout(() => g.c.close(), 300); }); if (n.room) setTimeout(() => n.room.close(), 400); }
+    else if (n.c) n.c.close();
+  } catch (e) { /* ignore */ }
+}
+const netErrText = (e) => {
+  const t = (e && (e.type || e.message)) || '';
+  if (t === 'peer-unavailable') return 'No room with that code. Check the code with your friend.';
+  if (t === 'load' || t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') return 'Could not reach the online service. Check your internet and try again.';
+  if (t === 'browser-incompatible') return 'This browser cannot play online. Try Safari or Chrome.';
+  if (t === 'timeout') return 'The room did not answer. Check the code, or ask the host to keep the game open.';
+  return 'Could not connect. Try again.';
+};
+function freeToken(used, want) {
+  if (want != null && !used.has(want)) return want;
+  for (let i = 0; i < Art.TOKENS.length; i++) if (!used.has(i)) return i;
+  return 0;
+}
+function myDefaults() {
+  const seats = prefs.seats || DEF, me = seats.find((x) => x.kind === 'human') || seats[0];
+  const nm = prefs.netName || ((me.name || '').trim() === 'You' ? '' : (me.name || '').trim());
+  return { name: nm, token: prefs.netToken != null ? prefs.netToken : me.token };
+}
+
+// Start screen: host or join
+function onlineSheet(code, err) {
+  const d = myDefaults();
+  const st = { name: d.name, token: d.token };
+  function draw(note) {
+    soft(true);
+    openModal(`<div class="sheet online"><h2>Play online</h2><p>Each person plays on their own phone. One person hosts and shares the room code.</p>
+      <div class="me"><button class="chr" id="chr" aria-label="Change your character">${Art.token(st.token)}</button><input id="onm" maxlength="14" placeholder="Your name" value="${esc(st.name)}" aria-label="Your name"></div>
+      <button class="big" id="hostB">Host a room</button>
+      <div class="or">or join a friend's room</div>
+      <div class="joinRow"><input id="code" maxlength="4" placeholder="CODE" autocapitalize="characters" autocomplete="off" value="${esc(code || '')}" aria-label="Room code"><button class="big go" id="joinB">Join</button></div>
+      <p class="err" id="err" aria-live="polite">${esc(note || '')}</p>
+      <div class="row"><button class="alt" id="x">Back</button></div></div>`, (m) => {
+      const nameNow = () => ($('#onm', m).value || '').trim().slice(0, 14);
+      $('#onm', m).oninput = () => { st.name = $('#onm', m).value; };
+      $('#chr', m).onclick = () => { const seats = [{ name: nameNow() || 'You', kind: 'human', token: st.token }]; st.name = nameNow(); charSheet(seats, 0, () => { st.token = seats[0].token; draw(); }); };
+      $('#x', m).onclick = () => { closeModal(); };
+      const save = () => { prefs.netName = nameNow(); prefs.netToken = st.token; store.set(PREFS, prefs); };
+      $('#hostB', m).onclick = async () => {
+        const name = nameNow(); if (!name) { $('#err', m).textContent = 'Type your name first.'; $('#onm', m).focus(); return; }
+        save(); Snd.click(); $('#err', m).textContent = 'Opening a room...'; $('#hostB', m).disabled = true;
+        try { await hostRoom(name, st.token); } catch (e) { NET = null; draw(netErrText(e)); }
+      };
+      const join = async () => {
+        const name = nameNow(), c = ($('#code', m).value || '').trim().toUpperCase();
+        if (!name) { $('#err', m).textContent = 'Type your name first.'; $('#onm', m).focus(); return; }
+        if (!/^[A-Z]{4}$/.test(c)) { $('#err', m).textContent = 'Room codes have 4 letters.'; $('#code', m).focus(); return; }
+        save(); Snd.click(); $('#err', m).textContent = 'Joining room ' + c + '...'; $('#joinB', m).disabled = true;
+        try { await joinRoom(c, name, st.token); } catch (e) { NET = null; st.name = name; code = c; draw(netErrText(e)); }
+      };
+      $('#joinB', m).onclick = join;
+      $('#code', m).onkeydown = (e) => { if (e.key === 'Enter') join(); };
+    });
+  }
+  draw(err);
+}
+
+// ---- Host side ----
+async function hostRoom(name, token) {
+  let room = null, code = '';
+  for (let n = 0; n < 4 && !room; n++) {
+    code = Array.from({ length: 4 }, () => ROOM_ABC[Math.floor(Math.random() * ROOM_ABC.length)]).join('');
+    try { room = await netLib().host(code, hostOnConn); } catch (e) { if (!e || e.type !== 'unavailable-id') throw e; }
+  }
+  if (!room) throw new Error('busy');
+  NET = { host: true, code, room, name, token, me: 0, guests: [], pend: [], bots: 0, started: false };
+  track('online-host', 'Hosted a room');
+  drawLobby();
+}
+function hostOnConn(c) {
+  c.on('data', (m) => hostMsg(c, m));
+  c.on('close', () => hostLost(c));
+}
+function lobbyPeople() { return [{ name: NET.name, token: NET.token, host: true }].concat(NET.guests.map((g) => ({ name: g.name, token: g.token }))); }
+function lobbyBcast() { if (!NET) return; const people = lobbyPeople(); NET.guests.forEach((g) => g.c.send({ t: 'lobby', code: NET.code, people, bots: NET.bots })); }
+function hostMsg(c, m) {
+  if (!NET || !NET.host || !m || typeof m !== 'object') return;
+  if (m.t === 'hello') {
+    if (NET.guests.some((g) => g.c === c)) return;
+    if (NET.started) { c.send({ t: 'full', why: 'That game has already started. Ask the host to start a new room.' }); setTimeout(() => c.close(), 500); return; }
+    if (NET.guests.length + 1 >= MAX_SEATS) { c.send({ t: 'full', why: 'That room is full. 4 players is the most.' }); setTimeout(() => c.close(), 500); return; }
+    const name = String(m.name || '').trim().slice(0, 14) || 'Player ' + (NET.guests.length + 2);
+    const used = new Set(lobbyPeople().map((p) => p.token));
+    NET.guests.push({ c, name, token: freeToken(used, Number.isInteger(m.token) ? m.token : null), seat: null });
+    NET.bots = Math.min(NET.bots, MAX_SEATS - 1 - NET.guests.length);
+    Snd.coin(); lobbyBcast(); drawLobby();
+    return;
+  }
+  const g = NET.guests.find((x) => x.c === c);
+  if (!g || g.seat == null || !S) return;
+  NET.pend.push({ g, m });
+  netDrain();
+}
+function netDrain() {
+  if (!NET || !NET.host || busy || !NET.pend.length) return;
+  const { g, m } = NET.pend.shift();
+  hostRun(g, m);
+  if (!busy && NET && NET.pend.length) setTimeout(netDrain, 0);
+}
+function hostRun(g, m) {
+  const k = g.seat;
+  if (!S || S.phase === 'over' || actorNow() !== k || S.players[k].out || S.players[k].kind === 'bot') { g.c.send(clone({ t: 'st', S })); return; }
+  if (m.t === 'cmd') {
+    const fn = CMD_OK.has(m.c) ? (CMD_X[m.c] || H[m.c]) : null;
+    if (!fn) { g.c.send(clone({ t: 'st', S })); return; }
+    clearTimeout(botTimer);
+    act(fn, ...(Array.isArray(m.a) ? m.a.slice(0, 3) : []));
+  } else if (m.t === 'mg') {
+    const a = String(m.a || ''), i = +a.slice(1);
+    const fn = { b: H.build, s: H.sell, m: H.mortgage, u: H.unmortgage }[a[0]];
+    if (a[0] === 'g') { if (S.turn === k) H.buildSet(S, a.slice(1)); } else if (fn && i >= 0 && i < H.N) fn(S, i, k);
+    netBcast({ t: 'st', S }); sync(); renderCells(); renderPlayers();
+  } else if (m.t === 'auto') {
+    if (S.phase === 'debt' && S.debt && S.debt.p === k) H.autoRaise(S, k, S.debt.amt, []);
+    netBcast({ t: 'st', S }); sync(); renderAll();
+  } else g.c.send(clone({ t: 'st', S }));
+}
+function hostLost(c) {
+  if (!NET || !NET.host) return;
+  const g = NET.guests.find((x) => x.c === c); if (!g) return;
+  NET.guests = NET.guests.filter((x) => x !== g);
+  NET.pend = NET.pend.filter((x) => x.g !== g);
+  if (!NET.started || !S) { lobbyBcast(); drawLobby(); return; }
+  const k = g.seat;
+  if (k != null && S.players[k] && !S.players[k].out && S.phase !== 'over') {
+    S.players[k].kind = 'bot';
+    feed(S.players[k].name + ' left the game. A bot plays for them now.', k);
+    banner(S.players[k].name + ' left', 'A bot plays for them now.', 'bad');
+    netBcast({ t: 'st', S });
+    renderAll();
+    if (!busy) next();
+  }
+}
+function drawLobby() {
+  if (!NET || !NET.host || NET.started) return;
+  const people = lobbyPeople(), maxBots = MAX_SEATS - people.length;
+  const link = STATS_ON ? location.origin + location.pathname + '?join=' + NET.code : '';
+  soft(false);
+  openModal(`<div class="sheet online lobby"><h2>Your room is open</h2><p>Friends open Huat Ah!, tap <b>Play online</b> and type this code:</p>
+    <div class="roomcode" aria-label="Room code ${NET.code.split('').join(' ')}">${NET.code}</div>
+    ${link ? '<div class="row" style="justify-content:center"><button class="alt" id="share">Share invite link</button></div>' : ''}
+    <div class="list">${people.map((p, k) => `<div class="li" style="border-left-color:${COLORS[k]}"><div class="tk">${Art.token(p.token)}</div><div class="t"><b>${esc(p.name)}</b><small>${p.host ? 'Host (you)' : 'Joined'}</small></div></div>`).join('')}
+    ${people.length < 2 ? '<p class="wait">Waiting for friends to join...</p>' : ''}</div>
+    ${maxBots > 0 ? `<div class="botsRow"><span>Add bots</span>${Array.from({ length: maxBots + 1 }, (_, n) => `<button class="${NET.bots === n ? 'on' : ''}" data-b="${n}">${n}</button>`).join('')}</div>` : ''}
+    <p><small>Uses the game length and options from the start screen.</small></p>
+    <div class="row"><button class="big" id="startB"${people.length < 2 ? ' disabled' : ''}>Start game</button><button class="alt" id="leave">Close room</button></div></div>`, (m) => {
+    m.querySelectorAll('[data-b]').forEach((b) => b.onclick = () => { NET.bots = +b.dataset.b; Snd.click(); lobbyBcast(); drawLobby(); });
+    const sh = $('#share', m);
+    if (sh) sh.onclick = async () => {
+      const text = 'Come play Huat Ah! with me. Room code ' + NET.code;
+      try { if (navigator.share) await navigator.share({ title: 'Huat Ah!', text, url: link }); else { await navigator.clipboard.writeText(text + ' ' + link); sh.textContent = 'Link copied'; } } catch (e) { /* cancelled */ }
+    };
+    $('#startB', m).onclick = () => { if (NET && NET.guests.length) hostStart(); };
+    $('#leave', m).onclick = () => { netLeave(); closeModal(); };
+  });
+}
+function hostStart() {
+  const people = lobbyPeople();
+  const used = new Set(people.map((p) => p.token));
+  const botNames = ['Ah Beng', 'Auntie Mei', 'Uncle Lim'];
+  const players = people.map((p, k) => ({ name: p.name, kind: 'human', token: p.token, color: COLORS[k] }));
+  for (let n = 0; n < NET.bots && players.length < MAX_SEATS; n++) {
+    const t = freeToken(used, [3, 1, 2][n]); used.add(t);
+    players.push({ name: botNames[n], kind: 'bot', token: t, color: COLORS[players.length] });
+  }
+  NET.guests.forEach((g, n) => { g.seat = n + 1; });
+  NET.started = true; NET.me = 0; NET.pend = [];
+  const cfg = { players, maxRounds: prefs.len, steady: prefs.steady, botStyle: prefs.style, ballot: prefs.ballot, auctions: prefs.auctions, powers: prefs.powers, chaos: prefs.chaos };
+  closeModal(); clearTimeout(botTimer);
+  lastCfg = cfg; FEED = []; TIPS_SEEN = new Set(); busy = false;
+  S = H.newGame(cfg);
+  track('start-online', 'Online game started');
+  NET.guests.forEach((g) => g.c.send(clone({ t: 'start', S, me: g.seat })));
+  $('#setup').style.display = 'none';
+  begin();
+}
+
+// ---- Guest side ----
+async function joinRoom(code, name, token) {
+  const c = await netLib().join(code);
+  NET = { host: false, code, c, me: -1, name, token, inbox: Promise.resolve(), onState: null, lobby: null };
+  c.on('data', (m) => { const n = NET; if (n && n.c === c) n.inbox = n.inbox.then(() => guestMsg(m)).catch(() => { /* keep going */ }); });
+  c.on('close', () => { if (NET && NET.c === c) guestLost(); });
+  c.send({ t: 'hello', name, token });
+  track('online-join', 'Joined a room');
+  drawGuestLobby();
+}
+function drawGuestLobby() {
+  if (!NET || NET.host || S) return;
+  const l = NET.lobby;
+  soft(false);
+  openModal(`<div class="sheet online lobby"><h2>Joined room ${esc(NET.code)}</h2><p>Waiting for the host to start the game...</p>
+    <div class="list">${l ? l.people.map((p, k) => `<div class="li" style="border-left-color:${COLORS[k]}"><div class="tk">${Art.token(p.token)}</div><div class="t"><b>${esc(p.name)}</b><small>${p.host ? 'Host' : 'Joined'}</small></div></div>`).join('') : '<p class="wait">Connecting...</p>'}</div>
+    ${l && l.bots ? `<p><small>Plus ${l.bots} bot${l.bots > 1 ? 's' : ''}.</small></p>` : ''}
+    <div class="row"><button class="alt" id="leave">Leave room</button></div></div>`, (m) => {
+    $('#leave', m).onclick = () => { netLeave(); closeModal(); };
+  });
+}
+async function guestMsg(m) {
+  if (!NET || NET.host || !m || typeof m !== 'object') return;
+  if (m.t === 'lobby') { NET.lobby = m; if (!S) drawGuestLobby(); }
+  else if (m.t === 'full') { const why = m.why; NET.leaving = true; netLeave(); closeModal(); onlineSheet('', why); }
+  else if (m.t === 'bye') guestLost();
+  else if (m.t === 'start' && m.S) {
+    clearTimeout(botTimer); NET.me = m.me; NET.onState = null;
+    if (modal.classList.contains('show')) closeModal();
+    lastCfg = null; FEED = []; TIPS_SEEN = new Set(); busy = false;
+    S = m.S;
+    $('#setup').style.display = 'none';
+    begin();
+  } else if (m.t === 'ev' && S) {
+    clearTimeout(botTimer);
+    busy = true; renderActs();
+    S = m.S;
+    try { await play(m.ev || []); } finally { busy = false; sync(); renderAll(); placeAll(); next(); }
+  } else if (m.t === 'st' && S) {
+    const was = busy; S = m.S; busy = false;
+    sync(); renderAll(); placeAll();
+    const f = NET.onState; NET.onState = null;
+    if (f) f(); else if (was) next();
+  }
+}
+function guestLost() {
+  if (!NET || NET.host) return;
+  const me = NET.me; NET = null;
+  if (!S) { if (modal.classList.contains('show')) closeModal(); onlineSheet('', 'The host closed the room.'); return; }
+  if (S.phase === 'over') return;
+  S.players.forEach((p, k) => { if (k !== me && p.kind !== 'bot') p.kind = 'bot'; });
+  busy = false; clearTimeout(botTimer);
+  soft(false);
+  openModal(`<div class="sheet" style="max-width:400px"><h2>Lost the host</h2><p>The connection to the host's phone dropped. You can finish this game here, with bots playing for everyone else.</p><div class="row"><button class="big" id="keep">Keep playing</button><button class="alt" id="end">Leave game</button></div></div>`, (m) => {
+    $('#keep', m).onclick = () => { closeModal(); renderAll(); next(); };
+    $('#end', m).onclick = () => { closeModal(); S = null; setup(); };
+  });
+}
+const joinParam = (() => { try { return (new URLSearchParams(location.search).get('join') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); } catch (e) { return ''; } })();
+
 // test hooks
-window.__huat = { get S() { return S; }, set S(v) { S = v; }, act, H, next, sync, renderAll, placeAll, buildBoard, get busy() { return busy; } };
+window.__huat = { get S() { return S; }, set S(v) { S = v; }, act, H, next, sync, renderAll, placeAll, buildBoard, get busy() { return busy; }, get NET() { return NET; }, onlineSheet };
 setup();
+if (joinParam) onlineSheet(joinParam);
 }
 </script>
 </body>

@@ -1,0 +1,25 @@
+const fs=require('fs');const {Window}=require('happy-dom');
+(async()=>{const win=new Window({width:390,height:844,url:'https://example.test/',settings:{disableJavaScriptFileLoading:true,disableCSSFileLoading:true}});
+const errs=[];win.addEventListener('error',e=>errs.push(String(e.message||e)));
+win.localStorage.setItem('huat.prefs.v1',JSON.stringify({sound:false,speed:4,tut:1,len:10}));
+win.document.write(fs.readFileSync('/home/user/huat/dist/index.html','utf8'));await win.happyDOM.waitUntilComplete();
+const d=win.document;const sleep=ms=>new Promise(r=>setTimeout(r,ms));const K=win.__huat;
+const chrs=[...d.querySelectorAll('#setup .chr')];
+console.log('seat chars:',chrs.map(c=>c.querySelector('small').textContent).join(' | '),'| hint:',d.querySelector('.hintc').textContent);
+chrs[0].click();await sleep(20);
+let m=d.querySelector('#modal.show');
+console.log('sheet:',m.querySelector('h2').textContent,'| groups',[...m.querySelectorAll('.cg')].map(x=>x.textContent).join(','),'| cards',m.querySelectorAll('.cc').length,'| disabled:',[...m.querySelectorAll('.cc:disabled small')].map(x=>x.textContent).join(' / '));
+const lion=[...m.querySelectorAll('.cc')].find(c=>c.querySelector('b').textContent==='Lion Pup');lion.click();await sleep(500);
+console.log('modal closed',!d.querySelector('#modal.show'),'| seat0 now:',d.querySelector('#setup .chr small').textContent);
+d.querySelector('#setup #go').click();await sleep(50);
+const S=K.S;console.log('game token p0',S.players[0].token,'board token svg has mane',d.querySelector('#t0').innerHTML.includes('#e8902a'));
+// power-up and final round UI
+S.players[0].item='taxman';K.next&&0;
+d.querySelector('#acts')&&0;
+const r=K.renderAll||null; if(r) r();
+await K.act(K.H.giveItem?((s)=>{s.players[0].item=null;const ev=[];K.H.giveItem(s,0,ev);return ev;}):(()=>[]));await sleep(300);
+console.log('item given:',S.players[0].item,'| tag:',(d.querySelector('#pl0 .tag.itm')||{}).textContent,'| buttons:',[...d.querySelectorAll('#acts button')].map(b=>b.textContent).join(','));
+const m2=d.querySelector('#modal.show');if(m2){const b=m2.querySelector('button');b&&b.click();}await sleep(200);
+console.log('ranks:',[...d.querySelectorAll('.pl .rk')].map(x=>x.textContent).join(','));
+S.round=S.maxRounds;await K.act(()=>[{t:'finalRound'}]);await sleep(60);console.log('final banner:',(d.querySelector('#modal.show h2, .banner, #ban')||{}).textContent||d.body.textContent.includes('Final round!'),'| roll msg final:',d.body.textContent.includes('rent x2'));
+console.log('errs',errs);await win.happyDOM.close();process.exit(0)})();

@@ -310,6 +310,37 @@ details.more summary{cursor:pointer;font-weight:700;color:#7a0010;margin:4px 0}
 .setally{margin-top:8px;text-align:center}
 .setally .tally{margin-top:0}
 .setally #rtally{margin-top:4px;font-size:12px;padding:3px 10px}
+
+/* positions + power-ups */
+.pl .tk{position:relative}
+.pl .rk{position:absolute;left:-3px;top:-6px;font:900 9px/1 Nunito,sans-serif;background:#fff;color:#5a4636;border:1.5px solid #c9b8a6;border-radius:8px;padding:1px 3px;box-shadow:0 1px 2px #0002}
+.pl .rk.r0{background:#f6c343;border-color:#a86a00;color:#5a3a00}
+.pl .rk.r1{background:#dfe4ea;border-color:#8a96a3}
+.pl .rk.r2{background:#e8b48a;border-color:#9b5b2c}
+.tag.itm{background:#7a3cc2;color:#fff;margin-left:3px}
+.tag.itm.i-shield{background:#2f7de1}.tag.itm.i-shortcut{background:#1f9d55}
+#acts button.item{background:#7a3cc2;color:#fff;border-color:#5b2a96}
+
+/* character pick */
+.hintc{font:700 12px Nunito,sans-serif;opacity:.75;margin-left:6px}
+.chr{display:flex;flex-direction:column;align-items:center;gap:1px;background:#ffffff26;border:2px dashed #ffffff80;border-radius:12px;padding:4px 4px 3px;min-width:66px;max-width:66px;cursor:pointer;color:#fff;font:inherit;position:relative}
+.chr .tk{width:38px;height:38px;display:block}
+.chr .tk svg{width:100%;height:100%}
+.chr small{font:800 10px Nunito,sans-serif;line-height:1.1;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60px}
+.chr .ed{position:absolute;top:-7px;right:-6px;background:#ffd54a;color:#5a3a00;font:800 9px Nunito,sans-serif;font-style:normal;border-radius:8px;padding:1px 5px;box-shadow:0 1px 3px #0004}
+.sheet.chars{max-width:460px;max-height:88vh;overflow:auto}
+.sheet.chars h2{margin:0 0 4px}
+.cg{font:800 14px 'Baloo 2',sans-serif;margin:8px 0 4px;opacity:.8}
+.cgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.cc{display:flex;flex-direction:column;align-items:center;gap:2px;background:#fff;border:3px solid #0000;border-radius:14px;padding:8px 4px;font:inherit;color:var(--ink);cursor:pointer;box-shadow:0 2px 6px #0002}
+.cc .ct{width:54px;height:54px;display:block;transition:transform .2s}
+.cc .ct svg{width:100%;height:100%}
+.cc b{font:800 13px Nunito,sans-serif;line-height:1.15;text-align:center}
+.cc small{font:700 11px Nunito,sans-serif;line-height:1.2;text-align:center;opacity:.7}
+.cc.on{border-color:#e8a400;background:#fff6d6}
+.cc:disabled{opacity:.4;cursor:default}
+.cc:not(:disabled):active .ct,.cc.pop .ct{transform:scale(1.18) rotate(-6deg)}
+@media (max-height:440px){.chr{flex-direction:row;min-width:0;max-width:none;padding:2px 6px}.chr .tk{width:28px;height:28px}.chr small{display:none}.cgrid{grid-template-columns:repeat(6,1fr)}.cc small{display:none}.cc .ct{width:40px;height:40px}}
 </style>
 </head>
 <body>
@@ -376,6 +407,13 @@ var Huat = (() => {
   const N = SQ.length; // 36
   const TEKONG = 13, HAWKER = 18, GOTEKONG = 31;
   const ANG_POOL = [100, 300, 500, 800, 1200, 2000]; // hawker ang bao prizes ($k)
+  // Power-ups: one held at a time, handed out when passing Payday. Players further behind get better odds of the Taxman.
+  const ITEMS = {
+    shortcut: { name: 'Grab Shortcut', text: 'Move 3 extra steps on your next roll.' },
+    shield: { name: 'Rent Shield', text: 'Skip paying the next rent you owe. Works by itself.' },
+    taxman: { name: 'Taxman Visit', text: 'The richest other player pays you up to $1M.' },
+  };
+  const SHORTCUT = 3, TAXMAN = 1000;
   const PAYDAY = 2000, START_CASH = 15000, BAIL = 500;
   const RENT_MULT = [1, 2, 6, 18, 45, 65, 85]; // [base, full set, 1..4 storeys, tower]
   const MRT_RENT = [0, 250, 500, 1000, 2000];
@@ -511,6 +549,43 @@ var Huat = (() => {
 
   // ---------- Helpers ----------
   function blankStat() { return { rentPaid: 0, rentGot: 0, bought: 0, doubles: 0, tekong: 0, ang: 0 }; }
+  // 0 = leader ... 1 = last, by net worth among players still in
+  function behind(s, p) {
+    const alive = s.players.filter((o) => !o.out);
+    if (alive.length < 2) return 0;
+    const me = netWorth(s, p);
+    const ahead = alive.filter((o) => o.id !== p && netWorth(s, o.id) > me).length;
+    return ahead / (alive.length - 1);
+  }
+  const finalRound = (s) => !!s.maxRounds && s.maxRounds > 1 && s.round === s.maxRounds;
+  function giveItem(s, p, ev) {
+    const pl = s.players[p];
+    if (pl.item || pl.out) return;
+    const b = behind(s, p), r = rng(s);
+    const tax = b * 0.5, shield = 0.3;
+    pl.item = r < tax ? 'taxman' : r < tax + shield ? 'shield' : 'shortcut';
+    ev.push({ t: 'item', p, item: pl.item, name: ITEMS[pl.item].name });
+  }
+  function useItem(s) {
+    const ev = [];
+    const p = s.turn, pl = cur(s);
+    if (s.phase !== 'roll' || !pl.item || pl.jail) return ev;
+    const it = pl.item;
+    if (it === 'shield') return ev; // works by itself
+    pl.item = null;
+    if (it === 'shortcut') {
+      s.boost = SHORTCUT;
+      ev.push({ t: 'useItem', p, item: it, name: ITEMS[it].name });
+      return ev;
+    }
+    // taxman: richest other player pays
+    let tk = -1, tv = -Infinity;
+    s.players.forEach((o) => { if (o.id !== p && !o.out) { const v = netWorth(s, o.id); if (v > tv) { tv = v; tk = o.id; } } });
+    const amt = tk < 0 ? 0 : Math.min(TAXMAN, s.players[tk].cash);
+    ev.push({ t: 'useItem', p, item: it, name: ITEMS[it].name, to: tk, amt });
+    if (amt > 0) { addCash(s, tk, -amt, 'Taxman Visit', ev); addCash(s, p, amt, 'Taxman Visit', ev); }
+    return ev;
+  }
   function stat(s, p) { if (!s.stats) s.stats = s.players.map(() => blankStat()); if (!s.stats[p]) s.stats[p] = blankStat(); return s.stats[p]; }
   const cur = (s) => s.players[s.turn];
   const fmt = (k) => {
@@ -664,6 +739,7 @@ var Huat = (() => {
       const amt = jackpot ? PAYDAY * 2 : PAYDAY;
       addCash(s, p, amt, 'Payday', ev);
       ev.push({ t: 'banner', text: jackpot ? 'Double Payday!' : 'Payday!', sub: jackpot ? 'Landed right on it: +' + fmt(amt) : '+' + fmt(amt), kind: 'huat', payday: true, jackpot });
+      giveItem(s, p, ev);
     }
   }
   function sendTekong(s, p, ev) {
@@ -684,8 +760,13 @@ var Huat = (() => {
       if (o < 0) { s.phase = 'buy'; ev.push({ t: 'offer', p, i: q.i }); return; }
       if (o === p) return;
       if (s.mort[q.i]) { ev.push({ t: 'log', text: q.name + ' is mortgaged. No rent.' }); return; }
-      const rent = rentFor(s, q.i, s.dice[0] + s.dice[1], mult);
-      ev.push({ t: 'rent', p, to: o, i: q.i, amt: rent });
+      const rent = rentFor(s, q.i, s.dice[0] + s.dice[1], mult) * (finalRound(s) ? 2 : 1);
+      if (pl.item === 'shield' && rent > 0) {
+        pl.item = null;
+        ev.push({ t: 'shield', p, to: o, i: q.i, amt: rent });
+        return;
+      }
+      ev.push({ t: 'rent', p, to: o, i: q.i, amt: rent, final: finalRound(s) });
       stat(s, p).rentPaid += rent; stat(s, o).rentGot += rent;
       const ok = charge(s, p, rent, o, 'Rent for ' + q.name, ev);
       if (ok && rent >= 1500) ev.push({ t: 'banner', text: 'Kena!', sub: 'Paid ' + fmt(rent) + ' to ' + s.players[o].name, kind: 'bad', shake: true });
@@ -801,6 +882,7 @@ var Huat = (() => {
   }
   function doMove(s, steps, ev) {
     const pl = cur(s);
+    if (s.boost) { steps += s.boost; ev.push({ t: 'log', text: pl.name + ' takes a Grab shortcut: +' + s.boost + ' steps.' }); s.boost = 0; }
     moveTo(s, s.turn, (pl.pos + steps) % N, ev, { steps });
     resolve(s, ev);
   }
@@ -854,6 +936,7 @@ var Huat = (() => {
     if (s.again && !cur(s).out && !cur(s).jail) { s.phase = 'roll'; ev.push({ t: 'again', p: s.turn }); return ev; }
     cur(s).doubles = 0;
     s.again = false;
+    s.boost = 0;
     let n = s.turn;
     do {
       n = (n + 1) % s.players.length;
@@ -864,6 +947,7 @@ var Huat = (() => {
     s.phase = 'roll';
     if (s.maxRounds && s.round > s.maxRounds) { finish(s, ev); return ev; }
     if (s.news && s.round >= s.news.until) { s.news = null; ev.push({ t: 'newsEnd' }); }
+    if (n === firstAlive(s) && finalRound(s) && !s.finalShown) { s.finalShown = true; ev.push({ t: 'finalRound' }); }
     if (n === firstAlive(s) && s.round > 1 && s.round % 3 === 0 && s.lastNewsRound !== s.round) { s.lastNewsRound = s.round; drawNews(s, ev); }
     ev.push({ t: 'turn', p: n });
     return ev;
@@ -1045,6 +1129,7 @@ var Huat = (() => {
       // build before rolling
       const b = botBuildOnce(s, p);
       if (b.length) return b;
+      if (!pl.jail && (pl.item === 'taxman' || pl.item === 'shortcut')) return useItem(s);
       return roll(s);
     }
     if (s.phase === 'pick') return pickAng(s, Math.floor(rng(s) * 3));
@@ -1138,7 +1223,7 @@ var Huat = (() => {
   }
 
   return {
-    SQ, N, GROUPS, GROUP_SQ, MRT_COLORS, ANG, KOPI, NEWS, TEKONG, HAWKER, GOTEKONG, ANG_POOL, pickAng, PAYDAY, START_CASH, BAIL, LEVEL_NAMES, MRT_RENT,
+    SQ, N, GROUPS, GROUP_SQ, MRT_COLORS, ANG, KOPI, NEWS, TEKONG, HAWKER, GOTEKONG, ANG_POOL, pickAng, ITEMS, useItem, giveItem, behind, finalRound, PAYDAY, START_CASH, BAIL, LEVEL_NAMES, MRT_RENT,
     newGame, answerProposal, roll, buy, decline, endTurn, build, sell, mortgage, unmortgage, jailPay, jailCard, payDebt, giveUp, autoRaise,
     applyTrade, tradeValid, botJudge, botStep, rentFor, canBuild, canSell, canMortgage, canUnmortgage, mortValue, unmortCost,
     netWorth, liquidValue, groupOwned, fmt, BUYABLE, alive, finish,
@@ -1150,12 +1235,18 @@ if (typeof module !== 'undefined') module.exports = Huat;
 var Art = (() => {
   const svg = (inner, vb = '0 0 40 40') => `<svg viewBox="${vb}" aria-hidden="true">${inner}</svg>`;
   const TOKENS = [
-    { name: 'Durian', color: '#5f9e2f', g: `<circle cx="20" cy="20" r="19" fill="#5f9e2f"/><g fill="#a7d36b">${[...Array(12)].map((_, k) => { const a = k * Math.PI / 6, x = 20 + Math.cos(a) * 13, y = 21 + Math.sin(a) * 12; return `<path d="M${x - 3} ${y + 2}L${x} ${y - 4}L${x + 3} ${y + 2}Z"/>`; }).join('')}</g><ellipse cx="20" cy="21" rx="9" ry="8" fill="#c4e27a"/><path d="M20 12v-6" stroke="#6b4a1f" stroke-width="3" stroke-linecap="round"/><circle cx="17" cy="20" r="1.6" fill="#2d3b12"/><circle cx="23" cy="20" r="1.6" fill="#2d3b12"/><path d="M17 24q3 2 6 0" stroke="#2d3b12" stroke-width="1.4" fill="none"/>` },
-    { name: 'Kopi', color: '#8b5a2b', g: `<circle cx="20" cy="20" r="19" fill="#8b5a2b"/><path d="M11 16h16l-2 14a3 3 0 0 1-3 2.5h-6a3 3 0 0 1-3-2.5z" fill="#fff"/><path d="M27 19h2.5a3 3 0 0 1 0 6H26" stroke="#fff" stroke-width="2.2" fill="none"/><path d="M12 17h14v3H12z" fill="#c78b4a"/><path d="M16 13q-2-3 0-5M21 13q-2-3 0-5" stroke="#f3dcc0" stroke-width="1.8" fill="none" stroke-linecap="round"/><path d="M15 25h8" stroke="#e0b48a" stroke-width="1.6"/>` },
-    { name: 'Otter', color: '#6d4c35', g: `<circle cx="20" cy="20" r="19" fill="#3aa0c8"/><circle cx="11" cy="12" r="4" fill="#7a5238"/><circle cx="29" cy="12" r="4" fill="#7a5238"/><ellipse cx="20" cy="21" rx="12" ry="11" fill="#7a5238"/><ellipse cx="20" cy="25" rx="8" ry="6" fill="#e8cfa8"/><circle cx="15.5" cy="19" r="2" fill="#1d1d1d"/><circle cx="24.5" cy="19" r="2" fill="#1d1d1d"/><ellipse cx="20" cy="22.5" rx="2.6" ry="1.8" fill="#1d1d1d"/><path d="M20 24v2M17 27q3 2 6 0" stroke="#1d1d1d" stroke-width="1.2" fill="none"/>` },
-    { name: 'Chilli Crab', color: '#d8342a', g: `<circle cx="20" cy="20" r="19" fill="#f6b23a"/><path d="M8 15q-3-6 3-8q-1 4 2 5zM32 15q3-6-3-8q1 4-2 5z" fill="#d8342a"/><ellipse cx="20" cy="23" rx="11" ry="8" fill="#d8342a"/><path d="M10 27l-4 4M30 27l4 4M12 30l-3 4M28 30l3 4" stroke="#d8342a" stroke-width="2.2" stroke-linecap="round"/><circle cx="16" cy="16" r="2.4" fill="#fff"/><circle cx="24" cy="16" r="2.4" fill="#fff"/><circle cx="16" cy="16" r="1.1" fill="#222"/><circle cx="24" cy="16" r="1.1" fill="#222"/><path d="M16 25q4 3 8 0" stroke="#7a1410" stroke-width="1.5" fill="none"/>` },
-    { name: 'Ang Bao', color: '#c8102e', g: `<circle cx="20" cy="20" r="19" fill="#ffd54a"/><rect x="11" y="7" width="18" height="26" rx="2.5" fill="#c8102e"/><path d="M11 13l9 6 9-6" fill="#a50c24"/><circle cx="20" cy="22" r="5" fill="#ffd54a"/><path d="M18 22h4M20 20v4" stroke="#c8102e" stroke-width="1.6"/>` },
-    { name: 'Train', color: '#20639b', g: `<circle cx="20" cy="20" r="19" fill="#20639b"/><rect x="10" y="8" width="20" height="21" rx="5" fill="#eef3f7"/><rect x="13" y="11" width="14" height="8" rx="2" fill="#2b3a4a"/><path d="M10 22h20" stroke="#e23b3b" stroke-width="3"/><circle cx="14.5" cy="25.5" r="1.6" fill="#ffd54a"/><circle cx="25.5" cy="25.5" r="1.6" fill="#ffd54a"/><path d="M14 29l-3 4M26 29l3 4" stroke="#eef3f7" stroke-width="2"/>` },
+    { name: 'Durian Dan', vibe: 'cute', line: 'King of fruits, king of rent.', color: '#5f9e2f', g: `<circle cx="20" cy="20" r="19" fill="#5f9e2f"/><g fill="#a7d36b">${[...Array(12)].map((_, k) => { const a = k * Math.PI / 6, x = 20 + Math.cos(a) * 13, y = 21 + Math.sin(a) * 12; return `<path d="M${x - 3} ${y + 2}L${x} ${y - 4}L${x + 3} ${y + 2}Z"/>`; }).join('')}</g><ellipse cx="20" cy="21" rx="9" ry="8" fill="#c4e27a"/><path d="M20 12v-6" stroke="#6b4a1f" stroke-width="3" stroke-linecap="round"/><circle cx="17" cy="20" r="1.6" fill="#2d3b12"/><circle cx="23" cy="20" r="1.6" fill="#2d3b12"/><path d="M17 24q3 2 6 0" stroke="#2d3b12" stroke-width="1.4" fill="none"/>` },
+    { name: 'Kopi Kaki', vibe: 'cute', line: 'Runs on kopi peng.', color: '#8b5a2b', g: `<circle cx="20" cy="20" r="19" fill="#8b5a2b"/><path d="M11 16h16l-2 14a3 3 0 0 1-3 2.5h-6a3 3 0 0 1-3-2.5z" fill="#fff"/><path d="M27 19h2.5a3 3 0 0 1 0 6H26" stroke="#fff" stroke-width="2.2" fill="none"/><path d="M12 17h14v3H12z" fill="#c78b4a"/><path d="M16 13q-2-3 0-5M21 13q-2-3 0-5" stroke="#f3dcc0" stroke-width="1.8" fill="none" stroke-linecap="round"/><circle cx="16.5" cy="24" r="1.5" fill="#3b2414"/><circle cx="21.5" cy="24" r="1.5" fill="#3b2414"/><path d="M17 27.5q2 1.6 4 0" stroke="#3b2414" stroke-width="1.3" fill="none" stroke-linecap="round"/>` },
+    { name: 'Otter Ollie', vibe: 'cute', line: 'Has a family in every river.', color: '#6d4c35', g: `<circle cx="20" cy="20" r="19" fill="#3aa0c8"/><circle cx="11" cy="12" r="4" fill="#7a5238"/><circle cx="29" cy="12" r="4" fill="#7a5238"/><ellipse cx="20" cy="21" rx="12" ry="11" fill="#7a5238"/><ellipse cx="20" cy="25" rx="8" ry="6" fill="#e8cfa8"/><circle cx="15.5" cy="19" r="2" fill="#1d1d1d"/><circle cx="24.5" cy="19" r="2" fill="#1d1d1d"/><ellipse cx="20" cy="22.5" rx="2.6" ry="1.8" fill="#1d1d1d"/><path d="M20 24v2M17 27q3 2 6 0" stroke="#1d1d1d" stroke-width="1.2" fill="none"/>` },
+    { name: 'Chilli Crabby', vibe: 'cool', line: 'Spicy deals only.', color: '#d8342a', g: `<circle cx="20" cy="20" r="19" fill="#f6b23a"/><path d="M8 15q-3-6 3-8q-1 4 2 5zM32 15q3-6-3-8q1 4-2 5z" fill="#d8342a"/><ellipse cx="20" cy="23" rx="11" ry="8" fill="#d8342a"/><path d="M10 27l-4 4M30 27l4 4M12 30l-3 4M28 30l3 4" stroke="#d8342a" stroke-width="2.2" stroke-linecap="round"/><circle cx="16" cy="16" r="2.4" fill="#fff"/><circle cx="24" cy="16" r="2.4" fill="#fff"/><circle cx="16" cy="16" r="1.1" fill="#222"/><circle cx="24" cy="16" r="1.1" fill="#222"/><path d="M16 25q4 3 8 0" stroke="#7a1410" stroke-width="1.5" fill="none"/>` },
+    { name: 'Lucky Ang Bao', vibe: 'cute', line: 'Huat every single roll.', color: '#c8102e', g: `<circle cx="20" cy="20" r="19" fill="#ffd54a"/><rect x="11" y="7" width="18" height="26" rx="2.5" fill="#c8102e"/><path d="M11 13l9 6 9-6" fill="#a50c24"/><circle cx="20" cy="22" r="5" fill="#ffd54a"/><path d="M18 22h4M20 20v4" stroke="#c8102e" stroke-width="1.6"/><circle cx="16.5" cy="10.5" r="1.4" fill="#ffd54a"/><circle cx="23.5" cy="10.5" r="1.4" fill="#ffd54a"/><path d="M17 29.5q3 2 6 0" stroke="#ffd54a" stroke-width="1.4" fill="none" stroke-linecap="round"/>` },
+    { name: 'MRT Mo', vibe: 'cool', line: 'Never late. Mostly.', color: '#20639b', g: `<circle cx="20" cy="20" r="19" fill="#20639b"/><rect x="10" y="8" width="20" height="21" rx="5" fill="#eef3f7"/><rect x="13" y="11" width="14" height="8" rx="2" fill="#2b3a4a"/><circle cx="17" cy="15" r="2" fill="#fff"/><circle cx="23" cy="15" r="2" fill="#fff"/><circle cx="17.4" cy="15.4" r="1" fill="#111"/><circle cx="23.4" cy="15.4" r="1" fill="#111"/><path d="M10 22h20" stroke="#e23b3b" stroke-width="3"/><circle cx="14.5" cy="25.5" r="1.6" fill="#ffd54a"/><circle cx="25.5" cy="25.5" r="1.6" fill="#ffd54a"/><path d="M14 29l-3 4M26 29l3 4" stroke="#eef3f7" stroke-width="2"/>` },
+    { name: 'Lion Pup', vibe: 'cool', line: 'Roars at bad prices.', color: '#e8902a', g: `<circle cx="20" cy="20" r="19" fill="#e8443a"/>${[...Array(10)].map((_, k) => { const a = k * Math.PI / 5; return `<circle cx="${(20 + Math.cos(a) * 12).toFixed(1)}" cy="${(21 + Math.sin(a) * 12).toFixed(1)}" r="5" fill="#e8902a"/>`; }).join('')}<circle cx="12.5" cy="12.5" r="3.5" fill="#ffd27a"/><circle cx="27.5" cy="12.5" r="3.5" fill="#ffd27a"/><circle cx="20" cy="21" r="10" fill="#ffd27a"/><rect x="11.5" y="16.5" width="7.5" height="5" rx="2.2" fill="#111"/><rect x="21" y="16.5" width="7.5" height="5" rx="2.2" fill="#111"/><path d="M19 18.5h2" stroke="#111" stroke-width="1.4"/><path d="M13 17.5l2.5 0" stroke="#fff" stroke-width="1" opacity=".7"/><path d="M22.5 17.5l2.5 0" stroke="#fff" stroke-width="1" opacity=".7"/><path d="M18.5 24h3l-1.5 1.8z" fill="#7a3b12"/><path d="M17 27q3 2 6 0" stroke="#7a3b12" stroke-width="1.4" fill="none" stroke-linecap="round"/>` },
+    { name: 'Shades Cat', vibe: 'cool', line: 'Too cool to pay rent.', color: '#6b5bd6', g: `<circle cx="20" cy="20" r="19" fill="#6b5bd6"/><path d="M9 17L11 5l8 7zM31 17L29 5l-8 7z" fill="#9aa3ad"/><path d="M11.5 13L12 8l3.5 3zM28.5 13L28 8l-3.5 3z" fill="#f2a7b8"/><ellipse cx="20" cy="22" rx="12" ry="10.5" fill="#9aa3ad"/><ellipse cx="20" cy="26.5" rx="5.5" ry="3.8" fill="#e6e9ec"/><rect x="11.5" y="16.5" width="7.5" height="5" rx="2.2" fill="#111"/><rect x="21" y="16.5" width="7.5" height="5" rx="2.2" fill="#111"/><path d="M19 18.5h2" stroke="#111" stroke-width="1.4"/><path d="M13 17.5l2.5 0" stroke="#fff" stroke-width="1" opacity=".7"/><path d="M22.5 17.5l2.5 0" stroke="#fff" stroke-width="1" opacity=".7"/><ellipse cx="20" cy="24.6" rx="1.5" ry="1" fill="#e87a95"/><path d="M18 27.5q2 1.4 4 0M8 24h6M8 27l6-1.5M32 24h-6M32 27l-6-1.5" stroke="#4a4f57" stroke-width="1" fill="none" stroke-linecap="round"/>` },
+    { name: 'Robo Ah Bot', vibe: 'cool', line: 'Calculated. Kiasu. Unstoppable.', color: '#1f9d8a', g: `<circle cx="20" cy="20" r="19" fill="#1f9d8a"/><path d="M20 6v5" stroke="#dfe6ee" stroke-width="2"/><circle cx="20" cy="5.5" r="2.2" fill="#ff5a5a"/><rect x="6" y="17" width="4" height="7" rx="1.5" fill="#aab6c3"/><rect x="30" y="17" width="4" height="7" rx="1.5" fill="#aab6c3"/><rect x="9" y="10.5" width="22" height="20" rx="5" fill="#dfe6ee"/><rect x="12" y="14" width="16" height="10" rx="3" fill="#1b2a3a"/><circle cx="16.5" cy="19" r="2.2" fill="#5ff0ff"/><circle cx="23.5" cy="19" r="2.2" fill="#5ff0ff"/><path d="M16 27.5h8" stroke="#8a97a5" stroke-width="1.6" stroke-linecap="round"/><path d="M18 27.5v-1M20 27.5v-1M22 27.5v-1" stroke="#8a97a5" stroke-width="1"/>` },
+    { name: 'Kaya Toast', vibe: 'cute', line: 'Soft-boiled and sweet.', color: '#c98a3e', g: `<circle cx="20" cy="20" r="19" fill="#7cc6e8"/><path d="M10 17a6.5 6.5 0 0 1 4-10h12a6.5 6.5 0 0 1 4 10v15H10z" fill="#c98a3e"/><path d="M12.5 17.5a4.5 4.5 0 0 1 2.5-8h10a4.5 4.5 0 0 1 2.5 8V30h-15z" fill="#f6d79a"/><rect x="12.5" y="20.5" width="15" height="3" fill="#7bb24a"/><circle cx="17" cy="16" r="1.5" fill="#3b2a14"/><circle cx="23" cy="16" r="1.5" fill="#3b2a14"/><circle cx="14.5" cy="18" r="1.3" fill="#ff9fb0" opacity=".8"/><circle cx="25.5" cy="18" r="1.3" fill="#ff9fb0" opacity=".8"/><path d="M17.5 26q2.5 2 5 0" stroke="#3b2a14" stroke-width="1.4" fill="none" stroke-linecap="round"/>` },
+    { name: 'Boba Bubs', vibe: 'cute', line: 'Half sugar, full hustle.', color: '#e9c9a0', g: `<circle cx="20" cy="20" r="19" fill="#f39bb8"/><path d="M22 13L25 3" stroke="#3a8fd6" stroke-width="3" stroke-linecap="round"/><path d="M12 13h16l-2 19a2 2 0 0 1-2 1.8h-8a2 2 0 0 1-2-1.8z" fill="#e9c9a0"/><rect x="11" y="11" width="18" height="3" rx="1.5" fill="#fff"/><circle cx="16" cy="30" r="1.6" fill="#3b2416"/><circle cx="19" cy="31" r="1.6" fill="#3b2416"/><circle cx="22" cy="30" r="1.6" fill="#3b2416"/><circle cx="24.5" cy="31" r="1.4" fill="#3b2416"/><circle cx="17" cy="20" r="1.5" fill="#3b2416"/><circle cx="23" cy="20" r="1.5" fill="#3b2416"/><circle cx="15" cy="22.5" r="1.3" fill="#ff7fa0" opacity=".7"/><circle cx="25" cy="22.5" r="1.3" fill="#ff7fa0" opacity=".7"/><path d="M18 23.5q2 1.6 4 0" stroke="#3b2416" stroke-width="1.3" fill="none" stroke-linecap="round"/>` },
+    { name: 'Chope Tissue', vibe: 'cute', line: 'This square is taken.', color: '#cbd5df', g: `<circle cx="20" cy="20" r="19" fill="#ffd54a"/><rect x="8.5" y="13" width="23" height="18" rx="3.5" fill="#fff" stroke="#b7c3cf" stroke-width="1.2"/><path d="M14.5 15q5.5-9 11 0z" fill="#fff" stroke="#b7c3cf" stroke-width="1.2"/><ellipse cx="20" cy="15.5" rx="6" ry="1.4" fill="#e2e8ee"/><circle cx="16" cy="22" r="1.6" fill="#333"/><circle cx="24" cy="22" r="1.6" fill="#333"/><circle cx="13" cy="25" r="1.5" fill="#ff9fb0" opacity=".75"/><circle cx="27" cy="25" r="1.5" fill="#ff9fb0" opacity=".75"/><path d="M17.5 25.5q2.5 2 5 0" stroke="#333" stroke-width="1.4" fill="none" stroke-linecap="round"/>` },
   ];
   const token = (i) => svg(TOKENS[i].g);
 
@@ -1561,9 +1652,15 @@ function renderSpot(k = S ? S.turn : 0) {
   el.innerHTML = `<div class="sb" style="background:${col}"></div><div class="si">${Art.sqIcon(q, H)}</div><div class="st2"><div class="sn">${p.name === 'You' ? 'You\'re on' : esc(p.name) + ' is on'} <b>${esc(q.name)}</b>${sub ? ' <small>' + esc(sub) + '</small>' : ''}</div><div class="sl">${line}</div></div>`;
   el.onclick = () => { if (!$('#modal').classList.contains('show')) showSquare(i); };
 }
+const ITEM_SHORT = { shortcut: 'Shortcut', shield: 'Shield', taxman: 'Taxman' };
+function ranks() {
+  const alive = S.players.filter((p) => !p.out).map((p) => ({ k: p.id, v: H.netWorth(S, p.id) })).sort((a, b) => b.v - a.v);
+  const r = {}; alive.forEach((x, n) => { r[x.k] = n; }); return r;
+}
 function renderPlayers() {
   const el = $('#players'); if (!el) return;
-  el.innerHTML = S.players.map((p, k) => `<div class="pl${k === S.turn && S.phase !== 'over' ? ' on' : ''}${k === spotK ? ' pick' : ''}${p.out ? ' out' : ''}" id="pl${k}" style="--pc:${p.color}"><div class="tk">${Art.token(p.token)}</div><div><div class="nm">${esc(p.name)}${p.jail ? '<span class="tag jail">Tekong</span>' : ''}</div><div class="cash${!p.out && disp.cash[k] < 500 ? ' low' : ''}">${p.out ? 'Bankrupt' : fmt(disp.cash[k])}${p.out ? '' : `<span class="cnt">${Art.svg(IC_HOUSE, '0 0 24 24')}${S.own.filter((o) => o === k).length}</span>`}</div></div></div>`).join('');
+  const rk = ranks(), ORD = ['1st', '2nd', '3rd', '4th'];
+  el.innerHTML = S.players.map((p, k) => `<div class="pl${k === S.turn && S.phase !== 'over' ? ' on' : ''}${k === spotK ? ' pick' : ''}${p.out ? ' out' : ''}" id="pl${k}" style="--pc:${p.color}"><div class="tk">${Art.token(p.token)}${p.out ? '' : `<span class="rk r${rk[k]}">${ORD[rk[k]]}</span>`}</div><div><div class="nm">${esc(p.name)}${p.jail ? '<span class="tag jail">Tekong</span>' : ''}</div><div class="cash${!p.out && disp.cash[k] < 500 ? ' low' : ''}">${p.out ? 'Bankrupt' : fmt(disp.cash[k])}${p.out ? '' : `<span class="cnt">${Art.svg(IC_HOUSE, '0 0 24 24')}${S.own.filter((o) => o === k).length}</span>`}${p.item && !p.out ? `<span class="tag itm i-${p.item}">${ITEM_SHORT[p.item]}</span>` : ''}</div></div></div>`).join('');
   const who = $('#msg .who');
   if (who && S.players[S.turn]) who.innerHTML = Art.token(S.players[S.turn].token);
 }
@@ -1607,8 +1704,9 @@ function renderActs() {
       b('Pay ' + fmt(H.BAIL), () => act(H.jailPay), 'sm', p.cash < H.BAIL, 'bail');
       if (p.free) b('Use letter', () => act(H.jailCard), 'sm', false, 'letter');
     } else {
-      msg(S.again ? 'Doubles! Roll again.' : (humans() > 1 ? p.name + ', tap Roll' : 'Your turn, tap Roll') + ' · Round ' + S.round + (S.maxRounds ? ' of ' + S.maxRounds : ''));
+      msg(S.again ? 'Doubles! Roll again.' : (humans() > 1 ? p.name + ', tap Roll' : 'Your turn, tap Roll') + (H.finalRound(S) ? ' · Final round, rent x2' : ' · Round ' + S.round + (S.maxRounds ? ' of ' + S.maxRounds : '')));
       b(S.again ? 'Roll again' : 'Roll', () => act(H.roll), 'big go', false, 'roll', IC_DIE);
+      if (p.item && p.item !== 'shield') b('Use ' + H.ITEMS[p.item].name, () => act(H.useItem), 'sm item', false, 'item');
     }
     extras();
   } else if (S.phase === 'end') {
@@ -1705,6 +1803,42 @@ async function play(ev) {
         feed('Hawker ang bao: +' + fmt(e.amt) + (e.best ? ' (the biggest one!)' : ''), e.p);
         if (!isHuman(e.p)) { await botPickShow(e); botSay(e.p, e.best ? 'huat' : 'ang'); }
         else if (e.best) banner('Jackpot ang bao!', '+' + fmt(e.amt), 'huat');
+        break;
+      }
+      case 'item': {
+        const it = H.ITEMS[e.item];
+        feed('Power-up: ' + it.name, e.p);
+        if (isHuman(e.p)) { await W(500); banner('Power-up!', it.name + ': ' + it.text, 'good'); tip('item', 'Power-ups come from Payday. Use Shortcut or Taxman with the button next to Roll. A Rent Shield works by itself.'); await W(1300); }
+        else floatText(e.p, it.name, '#7a3cc2');
+        renderPlayers();
+        break;
+      }
+      case 'useItem': {
+        const who = S.players[e.p].name;
+        if (e.item === 'shortcut') { feed('Used Grab Shortcut: +3 steps next roll', e.p); Snd.good(); floatText(e.p, 'Shortcut +3', '#1f9d55'); msg(who + ' grabs a shortcut: +3 steps'); await W(700); }
+        else {
+          const to = e.to >= 0 ? S.players[e.to].name : 'nobody';
+          feed('Taxman Visit: ' + to + ' pays ' + fmt(e.amt), e.p);
+          if (isHuman(e.to) && !isHuman(e.p)) { banner('Taxman Visit!', who + ' sent the taxman. You pay ' + fmt(e.amt) + '.', 'bad'); shake(); }
+          else banner('Taxman Visit!', to + ' pays ' + who + ' ' + fmt(e.amt), 'huat');
+          if (!isHuman(e.p)) botSay(e.p, 'huat');
+          await W(1400);
+        }
+        renderPlayers();
+        break;
+      }
+      case 'shield': {
+        feed('Rent Shield blocked ' + fmt(e.amt) + ' rent at ' + H.SQ[e.i].name, e.p);
+        pulse(e.i); floatAt(e.i, 'Shielded!', '#2f7de1');
+        banner('Rent Shield!', S.players[e.p].name + ' skips ' + fmt(e.amt) + ' rent', isHuman(e.p) ? 'good' : 'bad');
+        if (!isHuman(e.to) && isHuman(e.p)) botSay(e.to, 'paidRent');
+        await W(1200); renderPlayers();
+        break;
+      }
+      case 'finalRound': {
+        feed('Final round! All rent is doubled.');
+        Snd.news(); banner('Final round!', 'All rent is doubled. Last chance to catch up!', 'huat'); shake();
+        await W(1800);
         break;
       }
       case 'newsEnd': renderTicker(); renderCells(); break;
@@ -2017,7 +2151,7 @@ function trade() {
 }
 
 function fullRulesHTML() {
-  return `<ul class="rules"><li>Everyone starts with ${fmt(H.START_CASH)}. Roll two dice and move around the island.</li><li>Land on unowned property to buy it. Others pay you rent when they land on yours.</li><li>Unowned squares show their price. Owned ones show a tag in the owner's colour with the rent you pay there.</li><li>Every 3 rounds a breaking news headline hits. It can pay or charge everyone, or double or halve rents for some areas for one round.</li><li>Own a whole colour set to double the rent and build storeys (up to 4, then a Tower). Build evenly.</li><li>Pass Payday to collect ${fmt(H.PAYDAY)}.</li><li>MRT lines pay more the more lines you own. Senoko and Marina Barrage charge by the dice roll.</li><li>Kena ICT sends you to Tekong. Roll doubles, pay ${fmt(H.BAIL)} or use an exemption letter to book out. Three doubles in a row also sends you there.</li><li>Short of cash? Sell storeys or mortgage property. Can't pay at all? Bankrupt, GG.</li><li>Trade anytime on your turn. Bots may offer you deals too.</li><li>With a round limit, the richest player (cash plus property) wins when time is up.</li></ul>`;
+  return `<ul class="rules"><li>Everyone starts with ${fmt(H.START_CASH)}. Roll two dice and move around the island.</li><li>Land on unowned property to buy it. Others pay you rent when they land on yours.</li><li>Unowned squares show their price. Owned ones show a tag in the owner's colour with the rent you pay there.</li><li>Every 3 rounds a breaking news headline hits. It can pay or charge everyone, or double or halve rents for some areas for one round.</li><li>Own a whole colour set to double the rent and build storeys (up to 4, then a Tower). Build evenly.</li><li>Pass Payday to collect ${fmt(H.PAYDAY)} and a power-up, if you're not holding one: Grab Shortcut (+3 steps), Rent Shield (skip your next rent) or Taxman Visit (the richest other player pays you up to $1M). The further behind you are, the better your odds of the Taxman.</li><li>Hawker Centre: pick 1 of 3 ang baos.</li><li>MRT lines pay more the more lines you own. Senoko and Marina Barrage charge by the dice roll.</li><li>Kena ICT sends you to Tekong. Roll doubles, pay ${fmt(H.BAIL)} or use an exemption letter to book out. Three doubles in a row also sends you there.</li><li>Short of cash? Sell storeys or mortgage property. Can't pay at all? Bankrupt, GG.</li><li>Trade anytime on your turn. Bots may offer you deals too.</li><li>With a round limit, the last round is the Final round: all rent is doubled. The richest player (cash plus property) wins when time is up.</li></ul>`;
 }
 const HOWTO = [
   { ic: 'die', h: 'Roll and move', t: 'Tap Roll. Your piece walks around Singapore.' },
@@ -2135,6 +2269,22 @@ const DEF = [
   { name: 'Uncle Lim', kind: 'off', token: 2 },
 ];
 let lastCfg = null;
+function charSheet(seats, k, done) {
+  const who = (seats[k].name || '').trim() || 'Player ' + (k + 1);
+  const taken = (i) => seats.findIndex((x, j) => j !== k && x.kind !== 'off' && x.token === i);
+  const card = (i) => { const t = Art.TOKENS[i], o = taken(i); return `<button class="cc${i === seats[k].token ? ' on' : ''}" data-c="${i}"${o >= 0 ? ' disabled' : ''}><span class="ct">${Art.token(i)}</span><b>${esc(t.name)}</b><small>${o >= 0 ? 'Taken by ' + esc((seats[o].name || '').trim() || 'Player ' + (o + 1)) : esc(t.line)}</small></button>`; };
+  const grp = (v, label) => `<div class="cg">${label}</div><div class="cgrid">${Art.TOKENS.map((t, i) => t.vibe === v ? card(i) : '').join('')}</div>`;
+  soft(true);
+  openModal(`<div class="sheet chars"><h2>Pick a character for ${esc(who)}</h2>${grp('cute', 'Cute')}${grp('cool', 'Cool')}<div class="row" style="justify-content:center"><button class="alt" id="cx">Done</button></div></div>`, (m) => {
+    m.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => {
+      seats[k].token = +b.dataset.c; Snd.buy ? Snd.buy() : Snd.click();
+      m.querySelectorAll('.cc').forEach((x) => x.classList.toggle('on', x === b));
+      b.classList.add('pop');
+      setTimeout(() => { soft(false); closeModal(); done(); }, 380);
+    });
+    $('#cx', m).onclick = () => { soft(false); closeModal(); done(); };
+  });
+}
 function setup() {
   const el = $('#setup');
   el.style.display = 'flex';
@@ -2142,7 +2292,7 @@ function setup() {
   const saved = store.get(SAVE);
   function draw() {
     el.innerHTML = `<div class="wrap"><div><h1>Huat Ah!</h1><div class="sub">The Singapore property game. BTO to GCB, one dice roll at a time.</div><div class="hero"></div>${saved ? '<button class="big" id="resume" style="width:100%;margin-top:8px">Continue last game</button>' : ''}${tallyHTML() ? `<div class="setally">${tallyHTML()}<button class="ghost sm" id="rtally">Reset tally</button></div>` : ''}</div>
-    <div><div style="font:800 18px 'Baloo 2'">Players</div>${seats.map((s, k) => `<div class="seat" style="border-left:6px solid ${COLORS[k]}${s.kind === 'off' ? ';opacity:.55' : ''}"><div class="tk" data-k="${k}" title="Change token">${Art.token(s.token)}</div><input data-n="${k}" maxlength="12" value="${esc(s.name)}" aria-label="Name"><select data-s="${k}" aria-label="Who plays"><option value="human"${s.kind === 'human' ? ' selected' : ''}>Person</option><option value="bot"${s.kind === 'bot' ? ' selected' : ''}>Bot</option>${k > 1 ? `<option value="off"${s.kind === 'off' ? ' selected' : ''}>Off</option>` : ''}</select></div>`).join('')}
+    <div><div style="font:800 18px 'Baloo 2'">Players <small class="hintc">tap a character to change it</small></div>${seats.map((s, k) => `<div class="seat" style="border-left:6px solid ${COLORS[k]}${s.kind === 'off' ? ';opacity:.55' : ''}"><button class="chr" data-k="${k}" aria-label="Change character for ${esc(s.name || 'Player ' + (k + 1))}"><span class="tk">${Art.token(s.token)}</span><small>${esc(Art.TOKENS[s.token].name)}</small><i class="ed">Change</i></button><input data-n="${k}" maxlength="12" value="${esc(s.name)}" aria-label="Name"><select data-s="${k}" aria-label="Who plays"><option value="human"${s.kind === 'human' ? ' selected' : ''}>Person</option><option value="bot"${s.kind === 'bot' ? ' selected' : ''}>Bot</option>${k > 1 ? `<option value="off"${s.kind === 'off' ? ' selected' : ''}>Off</option>` : ''}</select></div>`).join('')}
     <div style="font:800 18px 'Baloo 2';margin-top:6px">How long?</div>
     <div class="lens" role="radiogroup" aria-label="Game length">
       <button class="lenb${prefs.len == 10 ? ' on' : ''}" data-len="10" role="radio" aria-checked="${prefs.len == 10}"><b>Quick game</b><small>10 rounds. Fast, for a short sit-down.</small></button>
@@ -2153,7 +2303,7 @@ function setup() {
     <div class="row"><button class="big" id="go">${prefs.len == 10 ? 'Start quick game' : prefs.len == 0 ? 'Start, no limit' : prefs.len == 25 ? 'Start full game' : 'Start'}</button><button class="ghost" id="rules">How to play</button></div></div></div>`;
     const hero = $('.hero', el);
     hero.innerHTML = `<svg viewBox="0 0 400 160" aria-hidden="true" style="background:linear-gradient(#ffe9b0,#ffd27a)">${Art.skyline().replace(/^<svg[^>]*>/, '<g transform="scale(.34) translate(0 270)">').replace('</svg>', '</g>')}${seats.map((s, k) => `<g transform="translate(${40 + k * 84} ${18 + (k % 2) * 16}) scale(1.6)">${Art.TOKENS[s.token].g}</g>`).join('')}</svg>`;
-    el.querySelectorAll('[data-k]').forEach((t) => t.onclick = () => { const k = +t.dataset.k; let n = seats[k].token; do { n = (n + 1) % Art.TOKENS.length; } while (seats.some((s, j) => j !== k && s.token === n)); seats[k].token = n; Snd.click(); draw(); });
+    el.querySelectorAll('[data-k]').forEach((t) => t.onclick = () => { Snd.click(); charSheet(seats, +t.dataset.k, draw); });
     el.querySelectorAll('[data-n]').forEach((t) => t.oninput = () => { seats[+t.dataset.n].name = t.value; });
     el.querySelectorAll('[data-s]').forEach((t) => t.onchange = () => { seats[+t.dataset.s].kind = t.value; draw(); });
     el.querySelectorAll('[data-len]').forEach((t) => t.onclick = () => { prefs.len = +t.dataset.len; Snd.click(); draw(); });

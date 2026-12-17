@@ -53,6 +53,13 @@ var Huat = (() => {
   const N = SQ.length; // 36
   const TEKONG = 13, HAWKER = 18, GOTEKONG = 31;
   const ANG_POOL = [100, 300, 500, 800, 1200, 2000]; // hawker ang bao prizes ($k)
+  // Power-ups: one held at a time, handed out when passing Payday. Players further behind get better odds of the Taxman.
+  const ITEMS = {
+    shortcut: { name: 'Grab Shortcut', text: 'Move 3 extra steps on your next roll.' },
+    shield: { name: 'Rent Shield', text: 'Skip paying the next rent you owe. Works by itself.' },
+    taxman: { name: 'Taxman Visit', text: 'The richest other player pays you up to $1M.' },
+  };
+  const SHORTCUT = 3, TAXMAN = 1000;
   const PAYDAY = 2000, START_CASH = 15000, BAIL = 500;
   const RENT_MULT = [1, 2, 6, 18, 45, 65, 85]; // [base, full set, 1..4 storeys, tower]
   const MRT_RENT = [0, 250, 500, 1000, 2000];
@@ -188,6 +195,43 @@ var Huat = (() => {
 
   // ---------- Helpers ----------
   function blankStat() { return { rentPaid: 0, rentGot: 0, bought: 0, doubles: 0, tekong: 0, ang: 0 }; }
+  // 0 = leader ... 1 = last, by net worth among players still in
+  function behind(s, p) {
+    const alive = s.players.filter((o) => !o.out);
+    if (alive.length < 2) return 0;
+    const me = netWorth(s, p);
+    const ahead = alive.filter((o) => o.id !== p && netWorth(s, o.id) > me).length;
+    return ahead / (alive.length - 1);
+  }
+  const finalRound = (s) => !!s.maxRounds && s.maxRounds > 1 && s.round === s.maxRounds;
+  function giveItem(s, p, ev) {
+    const pl = s.players[p];
+    if (pl.item || pl.out) return;
+    const b = behind(s, p), r = rng(s);
+    const tax = b * 0.5, shield = 0.3;
+    pl.item = r < tax ? 'taxman' : r < tax + shield ? 'shield' : 'shortcut';
+    ev.push({ t: 'item', p, item: pl.item, name: ITEMS[pl.item].name });
+  }
+  function useItem(s) {
+    const ev = [];
+    const p = s.turn, pl = cur(s);
+    if (s.phase !== 'roll' || !pl.item || pl.jail) return ev;
+    const it = pl.item;
+    if (it === 'shield') return ev; // works by itself
+    pl.item = null;
+    if (it === 'shortcut') {
+      s.boost = SHORTCUT;
+      ev.push({ t: 'useItem', p, item: it, name: ITEMS[it].name });
+      return ev;
+    }
+    // taxman: richest other player pays
+    let tk = -1, tv = -Infinity;
+    s.players.forEach((o) => { if (o.id !== p && !o.out) { const v = netWorth(s, o.id); if (v > tv) { tv = v; tk = o.id; } } });
+    const amt = tk < 0 ? 0 : Math.min(TAXMAN, s.players[tk].cash);
+    ev.push({ t: 'useItem', p, item: it, name: ITEMS[it].name, to: tk, amt });
+    if (amt > 0) { addCash(s, tk, -amt, 'Taxman Visit', ev); addCash(s, p, amt, 'Taxman Visit', ev); }
+    return ev;
+  }
   function stat(s, p) { if (!s.stats) s.stats = s.players.map(() => blankStat()); if (!s.stats[p]) s.stats[p] = blankStat(); return s.stats[p]; }
   const cur = (s) => s.players[s.turn];
   const fmt = (k) => {
@@ -341,6 +385,7 @@ var Huat = (() => {
       const amt = jackpot ? PAYDAY * 2 : PAYDAY;
       addCash(s, p, amt, 'Payday', ev);
       ev.push({ t: 'banner', text: jackpot ? 'Double Payday!' : 'Payday!', sub: jackpot ? 'Landed right on it: +' + fmt(amt) : '+' + fmt(amt), kind: 'huat', payday: true, jackpot });
+      giveItem(s, p, ev);
     }
   }
   function sendTekong(s, p, ev) {
@@ -361,8 +406,13 @@ var Huat = (() => {
       if (o < 0) { s.phase = 'buy'; ev.push({ t: 'offer', p, i: q.i }); return; }
       if (o === p) return;
       if (s.mort[q.i]) { ev.push({ t: 'log', text: q.name + ' is mortgaged. No rent.' }); return; }
-      const rent = rentFor(s, q.i, s.dice[0] + s.dice[1], mult);
-      ev.push({ t: 'rent', p, to: o, i: q.i, amt: rent });
+      const rent = rentFor(s, q.i, s.dice[0] + s.dice[1], mult) * (finalRound(s) ? 2 : 1);
+      if (pl.item === 'shield' && rent > 0) {
+        pl.item = null;
+        ev.push({ t: 'shield', p, to: o, i: q.i, amt: rent });
+        return;
+      }
+      ev.push({ t: 'rent', p, to: o, i: q.i, amt: rent, final: finalRound(s) });
       stat(s, p).rentPaid += rent; stat(s, o).rentGot += rent;
       const ok = charge(s, p, rent, o, 'Rent for ' + q.name, ev);
       if (ok && rent >= 1500) ev.push({ t: 'banner', text: 'Kena!', sub: 'Paid ' + fmt(rent) + ' to ' + s.players[o].name, kind: 'bad', shake: true });
@@ -478,6 +528,7 @@ var Huat = (() => {
   }
   function doMove(s, steps, ev) {
     const pl = cur(s);
+    if (s.boost) { steps += s.boost; ev.push({ t: 'log', text: pl.name + ' takes a Grab shortcut: +' + s.boost + ' steps.' }); s.boost = 0; }
     moveTo(s, s.turn, (pl.pos + steps) % N, ev, { steps });
     resolve(s, ev);
   }
@@ -531,6 +582,7 @@ var Huat = (() => {
     if (s.again && !cur(s).out && !cur(s).jail) { s.phase = 'roll'; ev.push({ t: 'again', p: s.turn }); return ev; }
     cur(s).doubles = 0;
     s.again = false;
+    s.boost = 0;
     let n = s.turn;
     do {
       n = (n + 1) % s.players.length;
@@ -541,6 +593,7 @@ var Huat = (() => {
     s.phase = 'roll';
     if (s.maxRounds && s.round > s.maxRounds) { finish(s, ev); return ev; }
     if (s.news && s.round >= s.news.until) { s.news = null; ev.push({ t: 'newsEnd' }); }
+    if (n === firstAlive(s) && finalRound(s) && !s.finalShown) { s.finalShown = true; ev.push({ t: 'finalRound' }); }
     if (n === firstAlive(s) && s.round > 1 && s.round % 3 === 0 && s.lastNewsRound !== s.round) { s.lastNewsRound = s.round; drawNews(s, ev); }
     ev.push({ t: 'turn', p: n });
     return ev;
@@ -722,6 +775,7 @@ var Huat = (() => {
       // build before rolling
       const b = botBuildOnce(s, p);
       if (b.length) return b;
+      if (!pl.jail && (pl.item === 'taxman' || pl.item === 'shortcut')) return useItem(s);
       return roll(s);
     }
     if (s.phase === 'pick') return pickAng(s, Math.floor(rng(s) * 3));
@@ -815,7 +869,7 @@ var Huat = (() => {
   }
 
   return {
-    SQ, N, GROUPS, GROUP_SQ, MRT_COLORS, ANG, KOPI, NEWS, TEKONG, HAWKER, GOTEKONG, ANG_POOL, pickAng, PAYDAY, START_CASH, BAIL, LEVEL_NAMES, MRT_RENT,
+    SQ, N, GROUPS, GROUP_SQ, MRT_COLORS, ANG, KOPI, NEWS, TEKONG, HAWKER, GOTEKONG, ANG_POOL, pickAng, ITEMS, useItem, giveItem, behind, finalRound, PAYDAY, START_CASH, BAIL, LEVEL_NAMES, MRT_RENT,
     newGame, answerProposal, roll, buy, decline, endTurn, build, sell, mortgage, unmortgage, jailPay, jailCard, payDebt, giveUp, autoRaise,
     applyTrade, tradeValid, botJudge, botStep, rentFor, canBuild, canSell, canMortgage, canUnmortgage, mortValue, unmortCost,
     netWorth, liquidValue, groupOwned, fmt, BUYABLE, alive, finish,

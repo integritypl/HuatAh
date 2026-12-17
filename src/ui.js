@@ -349,9 +349,15 @@ function renderSpot(k = S ? S.turn : 0) {
   el.innerHTML = `<div class="sb" style="background:${col}"></div><div class="si">${Art.sqIcon(q, H)}</div><div class="st2"><div class="sn">${p.name === 'You' ? 'You\'re on' : esc(p.name) + ' is on'} <b>${esc(q.name)}</b>${sub ? ' <small>' + esc(sub) + '</small>' : ''}</div><div class="sl">${line}</div></div>`;
   el.onclick = () => { if (!$('#modal').classList.contains('show')) showSquare(i); };
 }
+const ITEM_SHORT = { shortcut: 'Shortcut', shield: 'Shield', taxman: 'Taxman' };
+function ranks() {
+  const alive = S.players.filter((p) => !p.out).map((p) => ({ k: p.id, v: H.netWorth(S, p.id) })).sort((a, b) => b.v - a.v);
+  const r = {}; alive.forEach((x, n) => { r[x.k] = n; }); return r;
+}
 function renderPlayers() {
   const el = $('#players'); if (!el) return;
-  el.innerHTML = S.players.map((p, k) => `<div class="pl${k === S.turn && S.phase !== 'over' ? ' on' : ''}${k === spotK ? ' pick' : ''}${p.out ? ' out' : ''}" id="pl${k}" style="--pc:${p.color}"><div class="tk">${Art.token(p.token)}</div><div><div class="nm">${esc(p.name)}${p.jail ? '<span class="tag jail">Tekong</span>' : ''}</div><div class="cash${!p.out && disp.cash[k] < 500 ? ' low' : ''}">${p.out ? 'Bankrupt' : fmt(disp.cash[k])}${p.out ? '' : `<span class="cnt">${Art.svg(IC_HOUSE, '0 0 24 24')}${S.own.filter((o) => o === k).length}</span>`}</div></div></div>`).join('');
+  const rk = ranks(), ORD = ['1st', '2nd', '3rd', '4th'];
+  el.innerHTML = S.players.map((p, k) => `<div class="pl${k === S.turn && S.phase !== 'over' ? ' on' : ''}${k === spotK ? ' pick' : ''}${p.out ? ' out' : ''}" id="pl${k}" style="--pc:${p.color}"><div class="tk">${Art.token(p.token)}${p.out ? '' : `<span class="rk r${rk[k]}">${ORD[rk[k]]}</span>`}</div><div><div class="nm">${esc(p.name)}${p.jail ? '<span class="tag jail">Tekong</span>' : ''}</div><div class="cash${!p.out && disp.cash[k] < 500 ? ' low' : ''}">${p.out ? 'Bankrupt' : fmt(disp.cash[k])}${p.out ? '' : `<span class="cnt">${Art.svg(IC_HOUSE, '0 0 24 24')}${S.own.filter((o) => o === k).length}</span>`}${p.item && !p.out ? `<span class="tag itm i-${p.item}">${ITEM_SHORT[p.item]}</span>` : ''}</div></div></div>`).join('');
   const who = $('#msg .who');
   if (who && S.players[S.turn]) who.innerHTML = Art.token(S.players[S.turn].token);
 }
@@ -395,8 +401,9 @@ function renderActs() {
       b('Pay ' + fmt(H.BAIL), () => act(H.jailPay), 'sm', p.cash < H.BAIL, 'bail');
       if (p.free) b('Use letter', () => act(H.jailCard), 'sm', false, 'letter');
     } else {
-      msg(S.again ? 'Doubles! Roll again.' : (humans() > 1 ? p.name + ', tap Roll' : 'Your turn, tap Roll') + ' · Round ' + S.round + (S.maxRounds ? ' of ' + S.maxRounds : ''));
+      msg(S.again ? 'Doubles! Roll again.' : (humans() > 1 ? p.name + ', tap Roll' : 'Your turn, tap Roll') + (H.finalRound(S) ? ' · Final round, rent x2' : ' · Round ' + S.round + (S.maxRounds ? ' of ' + S.maxRounds : '')));
       b(S.again ? 'Roll again' : 'Roll', () => act(H.roll), 'big go', false, 'roll', IC_DIE);
+      if (p.item && p.item !== 'shield') b('Use ' + H.ITEMS[p.item].name, () => act(H.useItem), 'sm item', false, 'item');
     }
     extras();
   } else if (S.phase === 'end') {
@@ -493,6 +500,42 @@ async function play(ev) {
         feed('Hawker ang bao: +' + fmt(e.amt) + (e.best ? ' (the biggest one!)' : ''), e.p);
         if (!isHuman(e.p)) { await botPickShow(e); botSay(e.p, e.best ? 'huat' : 'ang'); }
         else if (e.best) banner('Jackpot ang bao!', '+' + fmt(e.amt), 'huat');
+        break;
+      }
+      case 'item': {
+        const it = H.ITEMS[e.item];
+        feed('Power-up: ' + it.name, e.p);
+        if (isHuman(e.p)) { await W(500); banner('Power-up!', it.name + ': ' + it.text, 'good'); tip('item', 'Power-ups come from Payday. Use Shortcut or Taxman with the button next to Roll. A Rent Shield works by itself.'); await W(1300); }
+        else floatText(e.p, it.name, '#7a3cc2');
+        renderPlayers();
+        break;
+      }
+      case 'useItem': {
+        const who = S.players[e.p].name;
+        if (e.item === 'shortcut') { feed('Used Grab Shortcut: +3 steps next roll', e.p); Snd.good(); floatText(e.p, 'Shortcut +3', '#1f9d55'); msg(who + ' grabs a shortcut: +3 steps'); await W(700); }
+        else {
+          const to = e.to >= 0 ? S.players[e.to].name : 'nobody';
+          feed('Taxman Visit: ' + to + ' pays ' + fmt(e.amt), e.p);
+          if (isHuman(e.to) && !isHuman(e.p)) { banner('Taxman Visit!', who + ' sent the taxman. You pay ' + fmt(e.amt) + '.', 'bad'); shake(); }
+          else banner('Taxman Visit!', to + ' pays ' + who + ' ' + fmt(e.amt), 'huat');
+          if (!isHuman(e.p)) botSay(e.p, 'huat');
+          await W(1400);
+        }
+        renderPlayers();
+        break;
+      }
+      case 'shield': {
+        feed('Rent Shield blocked ' + fmt(e.amt) + ' rent at ' + H.SQ[e.i].name, e.p);
+        pulse(e.i); floatAt(e.i, 'Shielded!', '#2f7de1');
+        banner('Rent Shield!', S.players[e.p].name + ' skips ' + fmt(e.amt) + ' rent', isHuman(e.p) ? 'good' : 'bad');
+        if (!isHuman(e.to) && isHuman(e.p)) botSay(e.to, 'paidRent');
+        await W(1200); renderPlayers();
+        break;
+      }
+      case 'finalRound': {
+        feed('Final round! All rent is doubled.');
+        Snd.news(); banner('Final round!', 'All rent is doubled. Last chance to catch up!', 'huat'); shake();
+        await W(1800);
         break;
       }
       case 'newsEnd': renderTicker(); renderCells(); break;
@@ -805,7 +848,7 @@ function trade() {
 }
 
 function fullRulesHTML() {
-  return `<ul class="rules"><li>Everyone starts with ${fmt(H.START_CASH)}. Roll two dice and move around the island.</li><li>Land on unowned property to buy it. Others pay you rent when they land on yours.</li><li>Unowned squares show their price. Owned ones show a tag in the owner's colour with the rent you pay there.</li><li>Every 3 rounds a breaking news headline hits. It can pay or charge everyone, or double or halve rents for some areas for one round.</li><li>Own a whole colour set to double the rent and build storeys (up to 4, then a Tower). Build evenly.</li><li>Pass Payday to collect ${fmt(H.PAYDAY)}.</li><li>MRT lines pay more the more lines you own. Senoko and Marina Barrage charge by the dice roll.</li><li>Kena ICT sends you to Tekong. Roll doubles, pay ${fmt(H.BAIL)} or use an exemption letter to book out. Three doubles in a row also sends you there.</li><li>Short of cash? Sell storeys or mortgage property. Can't pay at all? Bankrupt, GG.</li><li>Trade anytime on your turn. Bots may offer you deals too.</li><li>With a round limit, the richest player (cash plus property) wins when time is up.</li></ul>`;
+  return `<ul class="rules"><li>Everyone starts with ${fmt(H.START_CASH)}. Roll two dice and move around the island.</li><li>Land on unowned property to buy it. Others pay you rent when they land on yours.</li><li>Unowned squares show their price. Owned ones show a tag in the owner's colour with the rent you pay there.</li><li>Every 3 rounds a breaking news headline hits. It can pay or charge everyone, or double or halve rents for some areas for one round.</li><li>Own a whole colour set to double the rent and build storeys (up to 4, then a Tower). Build evenly.</li><li>Pass Payday to collect ${fmt(H.PAYDAY)} and a power-up, if you're not holding one: Grab Shortcut (+3 steps), Rent Shield (skip your next rent) or Taxman Visit (the richest other player pays you up to $1M). The further behind you are, the better your odds of the Taxman.</li><li>Hawker Centre: pick 1 of 3 ang baos.</li><li>MRT lines pay more the more lines you own. Senoko and Marina Barrage charge by the dice roll.</li><li>Kena ICT sends you to Tekong. Roll doubles, pay ${fmt(H.BAIL)} or use an exemption letter to book out. Three doubles in a row also sends you there.</li><li>Short of cash? Sell storeys or mortgage property. Can't pay at all? Bankrupt, GG.</li><li>Trade anytime on your turn. Bots may offer you deals too.</li><li>With a round limit, the last round is the Final round: all rent is doubled. The richest player (cash plus property) wins when time is up.</li></ul>`;
 }
 const HOWTO = [
   { ic: 'die', h: 'Roll and move', t: 'Tap Roll. Your piece walks around Singapore.' },
@@ -923,6 +966,22 @@ const DEF = [
   { name: 'Uncle Lim', kind: 'off', token: 2 },
 ];
 let lastCfg = null;
+function charSheet(seats, k, done) {
+  const who = (seats[k].name || '').trim() || 'Player ' + (k + 1);
+  const taken = (i) => seats.findIndex((x, j) => j !== k && x.kind !== 'off' && x.token === i);
+  const card = (i) => { const t = Art.TOKENS[i], o = taken(i); return `<button class="cc${i === seats[k].token ? ' on' : ''}" data-c="${i}"${o >= 0 ? ' disabled' : ''}><span class="ct">${Art.token(i)}</span><b>${esc(t.name)}</b><small>${o >= 0 ? 'Taken by ' + esc((seats[o].name || '').trim() || 'Player ' + (o + 1)) : esc(t.line)}</small></button>`; };
+  const grp = (v, label) => `<div class="cg">${label}</div><div class="cgrid">${Art.TOKENS.map((t, i) => t.vibe === v ? card(i) : '').join('')}</div>`;
+  soft(true);
+  openModal(`<div class="sheet chars"><h2>Pick a character for ${esc(who)}</h2>${grp('cute', 'Cute')}${grp('cool', 'Cool')}<div class="row" style="justify-content:center"><button class="alt" id="cx">Done</button></div></div>`, (m) => {
+    m.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => {
+      seats[k].token = +b.dataset.c; Snd.buy ? Snd.buy() : Snd.click();
+      m.querySelectorAll('.cc').forEach((x) => x.classList.toggle('on', x === b));
+      b.classList.add('pop');
+      setTimeout(() => { soft(false); closeModal(); done(); }, 380);
+    });
+    $('#cx', m).onclick = () => { soft(false); closeModal(); done(); };
+  });
+}
 function setup() {
   const el = $('#setup');
   el.style.display = 'flex';
@@ -930,7 +989,7 @@ function setup() {
   const saved = store.get(SAVE);
   function draw() {
     el.innerHTML = `<div class="wrap"><div><h1>Huat Ah!</h1><div class="sub">The Singapore property game. BTO to GCB, one dice roll at a time.</div><div class="hero"></div>${saved ? '<button class="big" id="resume" style="width:100%;margin-top:8px">Continue last game</button>' : ''}${tallyHTML() ? `<div class="setally">${tallyHTML()}<button class="ghost sm" id="rtally">Reset tally</button></div>` : ''}</div>
-    <div><div style="font:800 18px 'Baloo 2'">Players</div>${seats.map((s, k) => `<div class="seat" style="border-left:6px solid ${COLORS[k]}${s.kind === 'off' ? ';opacity:.55' : ''}"><div class="tk" data-k="${k}" title="Change token">${Art.token(s.token)}</div><input data-n="${k}" maxlength="12" value="${esc(s.name)}" aria-label="Name"><select data-s="${k}" aria-label="Who plays"><option value="human"${s.kind === 'human' ? ' selected' : ''}>Person</option><option value="bot"${s.kind === 'bot' ? ' selected' : ''}>Bot</option>${k > 1 ? `<option value="off"${s.kind === 'off' ? ' selected' : ''}>Off</option>` : ''}</select></div>`).join('')}
+    <div><div style="font:800 18px 'Baloo 2'">Players <small class="hintc">tap a character to change it</small></div>${seats.map((s, k) => `<div class="seat" style="border-left:6px solid ${COLORS[k]}${s.kind === 'off' ? ';opacity:.55' : ''}"><button class="chr" data-k="${k}" aria-label="Change character for ${esc(s.name || 'Player ' + (k + 1))}"><span class="tk">${Art.token(s.token)}</span><small>${esc(Art.TOKENS[s.token].name)}</small><i class="ed">Change</i></button><input data-n="${k}" maxlength="12" value="${esc(s.name)}" aria-label="Name"><select data-s="${k}" aria-label="Who plays"><option value="human"${s.kind === 'human' ? ' selected' : ''}>Person</option><option value="bot"${s.kind === 'bot' ? ' selected' : ''}>Bot</option>${k > 1 ? `<option value="off"${s.kind === 'off' ? ' selected' : ''}>Off</option>` : ''}</select></div>`).join('')}
     <div style="font:800 18px 'Baloo 2';margin-top:6px">How long?</div>
     <div class="lens" role="radiogroup" aria-label="Game length">
       <button class="lenb${prefs.len == 10 ? ' on' : ''}" data-len="10" role="radio" aria-checked="${prefs.len == 10}"><b>Quick game</b><small>10 rounds. Fast, for a short sit-down.</small></button>
@@ -941,7 +1000,7 @@ function setup() {
     <div class="row"><button class="big" id="go">${prefs.len == 10 ? 'Start quick game' : prefs.len == 0 ? 'Start, no limit' : prefs.len == 25 ? 'Start full game' : 'Start'}</button><button class="ghost" id="rules">How to play</button></div></div></div>`;
     const hero = $('.hero', el);
     hero.innerHTML = `<svg viewBox="0 0 400 160" aria-hidden="true" style="background:linear-gradient(#ffe9b0,#ffd27a)">${Art.skyline().replace(/^<svg[^>]*>/, '<g transform="scale(.34) translate(0 270)">').replace('</svg>', '</g>')}${seats.map((s, k) => `<g transform="translate(${40 + k * 84} ${18 + (k % 2) * 16}) scale(1.6)">${Art.TOKENS[s.token].g}</g>`).join('')}</svg>`;
-    el.querySelectorAll('[data-k]').forEach((t) => t.onclick = () => { const k = +t.dataset.k; let n = seats[k].token; do { n = (n + 1) % Art.TOKENS.length; } while (seats.some((s, j) => j !== k && s.token === n)); seats[k].token = n; Snd.click(); draw(); });
+    el.querySelectorAll('[data-k]').forEach((t) => t.onclick = () => { Snd.click(); charSheet(seats, +t.dataset.k, draw); });
     el.querySelectorAll('[data-n]').forEach((t) => t.oninput = () => { seats[+t.dataset.n].name = t.value; });
     el.querySelectorAll('[data-s]').forEach((t) => t.onchange = () => { seats[+t.dataset.s].kind = t.value; draw(); });
     el.querySelectorAll('[data-len]').forEach((t) => t.onclick = () => { prefs.len = +t.dataset.len; Snd.click(); draw(); });

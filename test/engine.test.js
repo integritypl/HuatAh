@@ -271,3 +271,39 @@ test('stats track rent, buys and Tekong trips', () => {
   if (s.phase === 'buy') H.buy(s);
   assert.equal(s.stats[0].bought, H.BUYABLE(H.SQ[3]) ? 1 : 0);
 });
+
+test('passing Payday hands out a power-up, one at a time', () => {
+  const s = H.newGame(cfg(2, 'human'), 11);
+  s.players[0].pos = 34;
+  H.roll(s, [1, 2]);
+  const it = s.players[0].item;
+  assert.ok(['shortcut', 'shield', 'taxman'].includes(it));
+  s.phase = 'end'; s.again = false; H.endTurn(s); s.phase = 'end'; H.endTurn(s);
+  s.players[0].pos = 34; H.roll(s, [1, 2]);
+  assert.equal(s.players[0].item, it, 'keeps the one already held');
+});
+
+test('Rent Shield skips one rent, Shortcut adds 3 steps, Taxman takes from the richest', () => {
+  const s = H.newGame(cfg(3, 'human'), 12);
+  s.own[3] = 1; s.players[0].pos = 0; s.players[0].item = 'shield';
+  const c0 = s.players[0].cash, c1 = s.players[1].cash;
+  H.roll(s, [1, 2]);
+  assert.equal(s.players[0].cash, c0); assert.equal(s.players[1].cash, c1); assert.equal(s.players[0].item, null);
+  const s2 = H.newGame(cfg(2, 'human'), 13);
+  s2.players[0].pos = 1; s2.players[0].item = 'shortcut';
+  H.useItem(s2); const ev = H.roll(s2, [1, 2]);
+  assert.equal(ev.find((e) => e.t === 'move').to, 1 + 3 + 3);
+  const s3 = H.newGame(cfg(3, 'human'), 14);
+  s3.players[2].cash += 5000; s3.players[0].item = 'taxman';
+  const a = s3.players[0].cash, b = s3.players[2].cash;
+  H.useItem(s3);
+  assert.equal(s3.players[0].cash, a + 1000); assert.equal(s3.players[2].cash, b - 1000);
+});
+
+test('final round doubles rent', () => {
+  const s = H.newGame(cfg(2, 'human', 5), 15);
+  s.round = 5; s.own[3] = 1; s.players[0].pos = 0;
+  const c = s.players[0].cash, r = H.rentFor(s, 3, 3, 1);
+  H.roll(s, [1, 2]);
+  assert.equal(c - s.players[0].cash, r * 2);
+});

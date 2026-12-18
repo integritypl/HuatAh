@@ -2177,6 +2177,8 @@ let L = { cs: 42, cw: 42, ch: 42, land: true };
 const BOT_X = 2.5;
 let fastNow = false;
 const W = (ms) => sleep(ms / (prefs.speed * (fastNow ? BOT_X : 1)));
+// Text people need to read stays up at least `min` real ms, even at 4x.
+const Wread = (ms, min) => sleep(Math.max(ms / (prefs.speed * (fastNow ? BOT_X : 1)), min));
 const SLOW_EV = new Set(['news', 'rumour', 'wild', 'gamble', 'gambleResult', 'set', 'finalRound', 'card', 'angpick', 'proposal', 'over', 'bankrupt', 'useItem', 'shield', 'auction', 'aucEnd', 'sab', 'sabGet', 'stall', 'choice', 'rentOff']);
 function routine(e) {
   if (!S || isHuman(S.turn) || SLOW_EV.has(e.t) || e.t === 'move') return false;
@@ -2694,6 +2696,8 @@ function banner(text, sub, kind) {
   b.className = ''; void b.offsetWidth;
   b.querySelector('b').textContent = text; b.querySelector('span').textContent = sub || '';
   b.querySelector('span').style.display = sub ? '' : 'none';
+  const long = (sub || '').length > 28;
+  b.style.animationDuration = long ? '3.2s' : '1.6s';
   b.className = 'show ' + (kind || '');
   if (kind === 'huat') { Snd.huat(); FX.burst(innerWidth / 2, innerHeight / 2, 60, 'coin'); }
   else if (kind === 'good') { Snd.good(); FX.burst(innerWidth / 2, innerHeight / 2, 50, 'confetti'); }
@@ -2782,21 +2786,21 @@ async function play(ev) {
       case 'item': {
         const it = H.ITEMS[e.item];
         feed('Power-up: ' + it.name, e.p);
-        if (isHuman(e.p)) { await W(500); banner('Power-up!', it.name + ': ' + it.text, 'good'); tip('item', 'Power-ups come from Payday. Use Shortcut or Taxman with the button next to Roll. A Rent Shield works by itself.'); await W(1300); }
-        else floatText(e.p, it.name, '#7a3cc2');
+        if (isHuman(e.p)) { await W(500); banner('Power-up!', it.name + ': ' + it.text, 'good'); tip('item', 'Power-ups come from Payday. Use Shortcut or Taxman with the button next to Roll. A Rent Shield works by itself.'); await Wread(1300, 2800); }
+        else { floatText(e.p, 'Power-up: ' + it.name, '#7a3cc2'); await Wread(400, 1200); }
         renderPlayers();
         break;
       }
       case 'useItem': {
         const who = S.players[e.p].name;
-        if (e.item === 'shortcut') { feed('Used Grab Shortcut: +3 steps next roll', e.p); Snd.good(); floatText(e.p, 'Shortcut +3', '#1f9d55'); msg(who + ' grabs a shortcut: +3 steps'); await W(700); }
+        if (e.item === 'shortcut') { feed('Used Grab Shortcut: +3 steps next roll', e.p); Snd.good(); floatText(e.p, 'Shortcut +3', '#1f9d55'); msg(who + ' grabs a shortcut: +3 steps'); await Wread(700, 1600); }
         else {
           const to = e.to >= 0 ? S.players[e.to].name : 'nobody';
           feed('Taxman Visit: ' + to + ' pays ' + fmt(e.amt), e.p);
           if (isHuman(e.to) && !isHuman(e.p)) { banner('Taxman Visit!', who + ' sent the taxman. You pay ' + fmt(e.amt) + '.', 'bad'); shake(); }
           else banner('Taxman Visit!', to + ' pays ' + who + ' ' + fmt(e.amt), 'huat');
           if (!isHuman(e.p)) botSay(e.p, 'huat');
-          await W(1400);
+          await Wread(1400, 2800);
         }
         renderPlayers();
         break;
@@ -2807,7 +2811,7 @@ async function play(ev) {
         pulse(e.i); floatAt(e.i, 'Shielded!', '#2f7de1');
         banner('Rent Shield!', H.say(S.players[e.p].name, 'skip') + ' ' + fmt(e.amt) + ' rent', isHuman(e.p) ? 'good' : 'bad');
         if (!isHuman(e.to) && isHuman(e.p)) botSay(e.to, 'paidRent');
-        await W(1200); renderPlayers();
+        await Wread(1200, 2400); renderPlayers();
         break;
       }
       case 'finalRound': {
@@ -2873,7 +2877,7 @@ async function play(ev) {
       case 'coeReveal': await coeReveal(e); renderPlayers(); break;
       case 'sabGet': {
         feed('Got a sabotage card: ' + e.name, e.p);
-        if (isHuman(e.p)) { await W(300); banner('Sabotage card!', e.name + ': ' + e.text, 'good'); tip('sab', 'Sabotage cards: tap Sabotage on your turn to play one. Mother\'s Slipper blocks one played on you.'); await W(1400); }
+        if (isHuman(e.p)) { await W(300); banner('Sabotage card!', e.name + ': ' + e.text, 'good'); tip('sab', 'Sabotage cards: tap Sabotage on your turn to play one. Mother\'s Slipper blocks one played on you.'); await Wread(1400, 2800); }
         else { floatText(e.p, '+1 sabotage', '#7a3cc2'); face(e.p, '😏'); }
         renderPlayers(); break;
       }
@@ -2884,7 +2888,7 @@ async function play(ev) {
         else if (e.blocked) { banner('Slipper block!', e.text, isHuman(e.to) ? 'good' : 'bad'); face(e.to, '😎'); face(e.p, '😱'); }
         else if (e.to != null && e.to >= 0) { banner(e.name + '!', e.text, isHuman(e.to) && !isHuman(e.p) ? 'bad' : 'huat'); shake(); face(e.p, '😈'); face(e.to, '😡'); if (!isHuman(e.p)) botSay(e.p, 'huat', true); }
         else { banner(e.name + '!', e.text, 'good'); face(e.p, '🥹'); }
-        await W(1900); renderPlayers(); break;
+        await Wread(1900, 2800); renderPlayers(); break;
       }
       case 'rentOff': feed(e.text, e.p); pulse(e.i); floatAt(e.i, 'Complained!', '#2f7de1'); face(e.p, '😅'); face(e.to, '😤'); msg(e.text); await W(1100); break;
       case 'debt': msg(H.say(S.players[e.p].name, 'owe') + ' ' + fmt(e.amt) + ' and must raise cash.'); if (isHuman(e.p)) tip('debt', 'Not enough cash? Tap Raise cash to sell storeys or mortgage places.'); break;
@@ -3357,7 +3361,7 @@ function tip(key, text) {
 }
 function menu() {
   soft(true);
-  openModal(`<div class="sheet" style="max-width:420px"><h2>Menu</h2><div class="row"><button class="alt" id="snd">Sound: ${prefs.sound ? 'on' : 'off'}</button><button class="alt" id="spd">Speed: ${prefs.speed}x</button><button class="alt" id="tips">Tips: ${prefs.tips ? 'on' : 'off'}</button></div><div class="row"><button class="alt" id="watch" style="flex:1">Watch opponents' moves: ${prefs.watch === false ? 'off' : 'on'}</button><button class="alt" id="aend" style="flex:1">Auto end turn: ${prefs.autoEnd === false ? 'off' : 'on'}</button></div><p class="hintc" style="margin:2px 0 0">${prefs.watch === false ? "Off: bots' pieces jump straight to where they land." : "On: you see every step a bot's piece takes."}</p><details style="margin-top:10px"><summary><b>How to play</b></summary>${rulesHTML()}</details><div class="row"><button class="alt" id="quit">New game</button><button class="big" id="x">Back to game</button></div></div>`, (m) => {
+  openModal(`<div class="sheet" style="max-width:420px"><h2>Menu</h2><div class="row"><button class="alt" id="snd">Sound: ${prefs.sound ? 'on' : 'off'}</button><button class="alt" id="spd">Speed: ${prefs.speed}x</button><button class="alt" id="tips">Tips: ${prefs.tips ? 'on' : 'off'}</button></div><div class="row"><button class="alt" id="watch" style="flex:1">Watch opponents' moves: ${prefs.watch === false ? 'off' : 'on'}</button><button class="alt" id="aend" style="flex:1">Auto end turn: ${prefs.autoEnd === false ? 'off' : 'on'}</button></div><p class="hintc" style="margin:2px 0 0">${prefs.watch === false ? "Off: bots' pieces jump straight to where they land." : "On: you see every step a bot's piece takes."}</p><details style="margin-top:10px"><summary><b>How to play</b></summary>${rulesHTML()}</details><div class="row"><button class="alt" id="quit">Main menu</button><button class="big" id="x">Back to game</button></div></div>`, (m) => {
     $('#x', m).onclick = closeModal;
     $('#snd', m).onclick = () => { prefs.sound = !prefs.sound; store.set(PREFS, prefs); menu(); };
     $('#tips', m).onclick = () => { prefs.tips = !prefs.tips; store.set(PREFS, prefs); menu(); };
@@ -3365,7 +3369,7 @@ function menu() {
     $('#aend', m).onclick = () => { prefs.autoEnd = prefs.autoEnd === false; store.set(PREFS, prefs); menu(); };
     $('#spd', m).onclick = () => { prefs.speed = prefs.speed === 1 ? 2 : prefs.speed === 2 ? 4 : 1; store.set(PREFS, prefs); const b = $('#bSpeed'); if (b) b.textContent = prefs.speed + 'x'; menu(); };
     $('#quit', m).onclick = () => {
-      openModal(`<div class="sheet" style="max-width:360px"><h2>Start over?</h2><p>This game will be lost.</p><div class="row"><button class="big" id="y">New game</button><button class="alt" id="n">Keep playing</button></div></div>`, (m2) => {
+      openModal(`<div class="sheet" style="max-width:360px"><h2>Leave this game?</h2><p>${NET ? "You will leave the room. A bot takes your seat." : "This game will end and go back to the main menu."}</p><div class="row"><button class="big" id="y">Main menu</button><button class="alt" id="n">Keep playing</button></div></div>`, (m2) => {
         $('#y', m2).onclick = () => { closeModal(); clearTimeout(botTimer); if (NET) netLeave(); else store.del(SAVE); S = null; busy = false; setup(); };
         $('#n', m2).onclick = closeModal;
       });
@@ -3657,6 +3661,26 @@ if (STATS_ON) {
 function track(name, title) {
   try { if (STATS_ON && window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: name, title: title || name, event: true }); } catch (e) { /* stats never break the game */ }
 }
+// Anonymous crash reports: a short, cleaned error message and the game phase. No names, no typed text.
+const crashSeen = new Set();
+function reportCrash(msg, line) {
+  try {
+    if (!STATS_ON || crashSeen.size >= 3) return;
+    const clean = String(msg || 'unknown').replace(/(["'`]).*?\1/g, '…').replace(/[^A-Za-z0-9 .:()_-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 70);
+    const key = clean + '@' + (line || 0);
+    if (crashSeen.has(key)) return;
+    crashSeen.add(key);
+    const phase = (typeof S !== 'undefined' && S && S.phase) || 'menu';
+    const slug = clean.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40);
+    track('err-' + slug, 'Error (' + phase + ', line ' + (line || '?') + '): ' + clean);
+  } catch (e) { /* never break the game */ }
+}
+// If something breaks mid-turn, unfreeze the game so nobody is left stuck.
+function recoverAfterCrash() {
+  setTimeout(() => { try { if (S && busy && S.phase !== 'over') { busy = false; next(); } } catch (e) { /* ignore */ } }, 600);
+}
+window.addEventListener('error', (e) => { reportCrash(e.message, e.lineno); recoverAfterCrash(); });
+window.addEventListener('unhandledrejection', (e) => { reportCrash(e.reason && (e.reason.message || e.reason), 0); recoverAfterCrash(); });
 function gameKind(cfg) {
   const humans = cfg.players.filter((p) => p.kind === 'human').length;
   if (cfg.daily) return 'daily';
@@ -3926,7 +3950,146 @@ const peerNet = {
     });
   },
 };
-const netLib = () => window.__huatNet || peerNet;
+// Relay: when phones can't link directly (common on 4G), moves go through a free public
+// MQTT relay instead. Anyone who knows the room code could read the moves and names.
+const RELAY_URL = 'wss://public.cloud.shiftr.io';
+const RELAY_STALE = 120000;
+function makeRelayNet(getLib, url) {
+  const rid = () => Math.random().toString(36).slice(2, 10);
+  const base = (code) => 'huatah/v1/' + code.toLowerCase();
+  const parse = (b) => { try { const t = String(b); return t ? JSON.parse(t) : null; } catch (e) { return null; } };
+  function conn(sendRaw, onClose) {
+    const hs = { data: [], close: [] }; let out = 0, inN = 0, closed = false;
+    const c = {
+      last: Date.now(),
+      send: (m) => { if (!closed) sendRaw({ t: 'd', n: ++out, d: m }); },
+      on: (ev, f) => { (hs[ev] = hs[ev] || []).push(f); },
+      got(p) { c.last = Date.now(); if (p.t === 'd') { if (p.n <= inN) return; inN = p.n; hs.data.forEach((f) => f(p.d)); } },
+      end(quiet) { if (closed) return; closed = true; if (!quiet) onClose(); hs.close.forEach((f) => f()); },
+      close: () => c.end(false),
+    };
+    return c;
+  }
+  async function client(will) {
+    const lib = await getLib();
+    return new Promise((ok, no) => {
+      const cl = lib.connect(url, { username: 'public', password: 'public', clientId: 'huatah-' + rid(), keepalive: 20, reconnectPeriod: 2000, connectTimeout: 8000, clean: true, will });
+      let first = true;
+      cl.on('connect', () => { if (first) { first = false; ok(cl); } });
+      cl.on('error', (e) => { if (first) { first = false; try { cl.end(true); } catch (x) { /* ignore */ } no(Object.assign(new Error('network'), { type: 'network' })); } });
+      setTimeout(() => { if (first) { first = false; try { cl.end(true); } catch (x) { /* ignore */ } no(Object.assign(new Error('network'), { type: 'network' })); } }, 9000);
+    });
+  }
+  const pub = (cl, topic, obj, retain) => { try { cl.publish(topic, obj == null ? '' : JSON.stringify(obj), { qos: 1, retain: !!retain }); } catch (e) { /* offline for a moment */ } };
+  return {
+    async host(code, onConn) {
+      const b = base(code), me = rid();
+      const cl = await client({ topic: b + '/host', payload: '', qos: 1, retain: true });
+      // Is someone else already using this code?
+      const taken = await new Promise((ok) => {
+        let done = false;
+        const h = (topic, msg) => { if (topic !== b + '/host' || done) return; const p = parse(msg); if (p && p.id !== me && Date.now() - p.ts < RELAY_STALE) { done = true; ok(true); } };
+        cl.on('message', h);
+        cl.subscribe(b + '/host', { qos: 1 }, () => setTimeout(() => { if (!done) { done = true; ok(false); } }, 1200));
+      });
+      if (taken) { cl.end(true); throw Object.assign(new Error('taken'), { type: 'unavailable-id' }); }
+      const guests = new Map();
+      const announce = () => pub(cl, b + '/host', { id: me, ts: Date.now() }, true);
+      announce();
+      cl.subscribe(b + '/up', { qos: 1 });
+      cl.on('message', (topic, msg) => {
+        if (topic !== b + '/up') return;
+        const p = parse(msg); if (!p || typeof p.g !== 'string') return;
+        let g = guests.get(p.g);
+        if (p.t === 'h') {
+          if (!g) {
+            g = conn((m) => pub(cl, b + '/to/' + p.g, m), () => pub(cl, b + '/to/' + p.g, { t: 'x' }));
+            guests.set(p.g, g);
+            g.on('close', () => guests.delete(p.g));
+            onConn(g);
+          }
+          pub(cl, b + '/to/' + p.g, { t: 'ok' });
+          return;
+        }
+        if (!g) return;
+        if (p.t === 'x') { g.end(true); return; }
+        g.got(p);
+      });
+      const tick = setInterval(() => {
+        announce();
+        guests.forEach((g, id) => { pub(cl, b + '/to/' + id, { t: 'p' }); if (Date.now() - g.last > 30000) g.end(true); });
+      }, 5000);
+      return { via: 'relay', close: () => { clearInterval(tick); guests.forEach((g) => g.close()); pub(cl, b + '/host', null, true); setTimeout(() => { try { cl.end(); } catch (e) { /* ignore */ } }, 300); } };
+    },
+    async join(code) {
+      const b = base(code), me = rid();
+      const cl = await client();
+      const quit = () => { try { cl.end(true); } catch (e) { /* ignore */ } };
+      let c = null, ready = null;
+      const okSeen = new Promise((r) => { ready = r; });
+      const hostSeen = new Promise((ok) => {
+        cl.on('message', (topic, msg) => {
+          const p = parse(msg);
+          if (topic === b + '/host') { if (p && Date.now() - p.ts < RELAY_STALE) ok(true); return; }
+          if (topic !== b + '/to/' + me || !p) return;
+          if (p.t === 'ok') { ready(); if (c) c.last = Date.now(); return; }
+          if (!c) return;
+          if (p.t === 'x') { c.end(true); quit(); return; }
+          c.got(p);
+        });
+        cl.subscribe([b + '/host', b + '/to/' + me], { qos: 1 });
+        setTimeout(() => ok(false), 6000);
+      });
+      if (!(await hostSeen)) { quit(); throw Object.assign(new Error('none'), { type: 'peer-unavailable' }); }
+      c = conn((m) => pub(cl, b + '/up', Object.assign({ g: me }, m)), () => pub(cl, b + '/up', { g: me, t: 'x' }));
+      const hello = () => pub(cl, b + '/up', { g: me, t: 'h' });
+      hello();
+      const again = setInterval(hello, 2000);
+      const linked = await Promise.race([okSeen.then(() => true), new Promise((r) => setTimeout(() => r(false), 10000))]);
+      clearInterval(again);
+      if (!linked) { quit(); throw Object.assign(new Error('connect'), { type: 'connect' }); }
+      const tick = setInterval(() => { pub(cl, b + '/up', { g: me, t: 'p' }); if (Date.now() - c.last > 30000) { c.end(true); quit(); } }, 5000);
+      c.on('close', () => { clearInterval(tick); setTimeout(quit, 300); });
+      c.via = 'relay';
+      return c;
+    },
+  };
+}
+const relayNet = makeRelayNet(() => window.mqtt ? Promise.resolve(window.mqtt) : new Promise((ok, no) => {
+  const s = document.createElement('script');
+  s.src = 'mqtt.min.js'; s.onload = () => ok(window.mqtt); s.onerror = () => no(Object.assign(new Error('load'), { type: 'load' }));
+  document.head.appendChild(s);
+}), RELAY_URL);
+// Try the private direct link first; if it can't link within a few seconds, use the relay.
+const bothNet = {
+  async host(code, onConn) {
+    const [d, r] = await Promise.allSettled([peerNet.host(code, (c) => { c.via = 'direct'; onConn(c); }), relayNet.host(code, (c) => { c.via = 'relay'; onConn(c); })]);
+    const taken = [d, r].some((x) => x.status === 'rejected' && x.reason && x.reason.type === 'unavailable-id');
+    if (taken) { [d, r].forEach((x) => { if (x.status === 'fulfilled') x.value.close(); }); throw Object.assign(new Error('taken'), { type: 'unavailable-id' }); }
+    if (d.status === 'rejected' && r.status === 'rejected') throw d.reason;
+    const rooms = [d, r].filter((x) => x.status === 'fulfilled').map((x) => x.value);
+    return { close: () => rooms.forEach((x) => x.close()) };
+  },
+  async join(code) {
+    if (/[?&]relay=1/.test(location.search)) return relayNet.join(code); // test switch: relay only
+    let direct = null, done = false;
+    const dp = peerNet.join(code).then((c) => { if (done) { c.close(); return null; } c.via = 'direct'; return c; });
+    dp.catch(() => { /* handled below */ });
+    const first = await Promise.race([dp.then((c) => ({ c }), (e) => ({ e })), new Promise((r) => setTimeout(() => r({ wait: true }), 8000))]);
+    if (first.c) { done = true; return first.c; }
+    direct = first.e || null;
+    try {
+      const c = await relayNet.join(code);
+      done = true;
+      return c;
+    } catch (e) {
+      if (first.wait) { try { const c = await dp; if (c) return c; } catch (x) { direct = x; } }
+      done = true;
+      throw (e && e.type === 'peer-unavailable' && direct) ? direct : e;
+    }
+  },
+};
+const netLib = () => window.__huatNet || bothNet;
 const clone = (m) => JSON.parse(JSON.stringify(m));
 function netSend(m) { if (NET && !NET.host && NET.c) NET.c.send(clone(m)); }
 function netBcast(m) { if (!NET || !NET.host) return; const raw = clone(m); NET.guests.forEach((g) => g.c.send(raw)); }
@@ -3951,7 +4114,7 @@ const netErrText = (e) => {
   if (t === 'peer-unavailable') return 'No room with that code. Check the code with your friend.';
   if (t === 'load' || t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') return 'Could not reach the online service. Check your internet and try again.';
   if (t === 'browser-incompatible') return 'This browser cannot play online. Try Safari or Chrome.';
-  if (t === 'connect') return 'Found the room but could not link the phones. Try both on the same Wi-Fi, or both on mobile data, then join again.';
+  if (t === 'connect') return 'Found the room but could not link the phones, even through the relay. Check both phones have internet, then join again.';
   if (t === 'timeout') return 'The room did not answer. Check the code, or ask the host to keep the game open.';
   return 'Could not connect. Try again.';
 };
@@ -4019,7 +4182,8 @@ function hostOnConn(c) {
   c.on('data', (m) => hostMsg(c, m));
   c.on('close', () => hostLost(c));
 }
-function lobbyPeople() { return [{ name: NET.name, token: NET.token, host: true }].concat(NET.guests.map((g) => ({ name: g.name, token: g.token }))); }
+function lobbyPeople() { return [{ name: NET.name, token: NET.token, host: true }].concat(NET.guests.map((g) => ({ name: g.name, token: g.token, via: g.c && g.c.via }))); }
+const viaText = (v) => v === 'relay' ? 'linked through relay' : v === 'direct' ? 'linked directly' : '';
 function lobbyBcast() { if (!NET) return; const people = lobbyPeople(); NET.guests.forEach((g) => g.c.send({ t: 'lobby', code: NET.code, people, bots: NET.bots })); }
 function hostMsg(c, m) {
   if (!NET || !NET.host || !m || typeof m !== 'object') return;
@@ -4087,7 +4251,7 @@ function drawLobby() {
   openModal(`<div class="sheet online lobby"><h2>Your room is open</h2><p>Friends open Huat Ah!, tap <b>Play online</b> and type this code:</p>
     <div class="roomcode" aria-label="Room code ${NET.code.split('').join(' ')}">${NET.code}</div>
     ${link ? '<div class="row" style="justify-content:center"><button class="alt" id="share">Share invite link</button></div>' : ''}
-    <div class="list">${people.map((p, k) => `<div class="li" style="border-left-color:${COLORS[k]}"><div class="tk">${Art.token(p.token)}</div><div class="t"><b>${esc(p.name)}</b><small>${p.host ? 'Host (you)' : 'Joined'}</small></div></div>`).join('')}
+    <div class="list">${people.map((p, k) => `<div class="li" style="border-left-color:${COLORS[k]}"><div class="tk">${Art.token(p.token)}</div><div class="t"><b>${esc(p.name)}</b><small>${p.host ? 'Host (you)' : 'Joined' + (viaText(p.via) ? ', ' + viaText(p.via) : '')}</small></div></div>`).join('')}
     ${people.length < 2 ? '<p class="wait">Waiting for friends to join...</p>' : ''}</div>
     ${maxBots > 0 ? `<div class="botsRow"><span>Add bots</span>${Array.from({ length: maxBots + 1 }, (_, n) => `<button class="${NET.bots === n ? 'on' : ''}" data-b="${n}">${n}</button>`).join('')}</div>` : ''}
     <p><small>Uses the game length and options from the start screen.</small></p>
@@ -4137,7 +4301,7 @@ function drawGuestLobby() {
   if (!NET || NET.host || S) return;
   const l = NET.lobby;
   soft(false);
-  openModal(`<div class="sheet online lobby"><h2>Joined room ${esc(NET.code)}</h2><p>Waiting for the host to start the game...</p>
+  openModal(`<div class="sheet online lobby"><h2>Joined room ${esc(NET.code)}</h2><p>Waiting for the host to start the game...${viaText(NET.c && NET.c.via) ? ' <small>(' + viaText(NET.c.via) + ')</small>' : ''}</p>
     <div class="list">${l ? l.people.map((p, k) => `<div class="li" style="border-left-color:${COLORS[k]}"><div class="tk">${Art.token(p.token)}</div><div class="t"><b>${esc(p.name)}</b><small>${p.host ? 'Host' : 'Joined'}</small></div></div>`).join('') : '<p class="wait">Connecting...</p>'}</div>
     ${l && l.bots ? `<p><small>Plus ${l.bots} bot${l.bots > 1 ? 's' : ''}.</small></p>` : ''}
     <div class="row"><button class="alt" id="leave">Leave room</button></div></div>`, (m) => {

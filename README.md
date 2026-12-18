@@ -14,6 +14,13 @@ Tick **Steady rent** in Custom Game for a 10- or 25-round game. Leave it off for
 
 Each round ends with a bank payment to every player for their unmortgaged homes. The payment is based on list price, rounded to the nearest $10k per home. A single property earns 1%, a complete set earns 2%, one to four storeys earn 3–6%, and a tower earns 8%. Buildings of three storeys or more charge about 35% less landing rent. News and final-round multipliers affect landing rent only.
 
+### What's new in 1.7.4
+- Online rooms try a direct, private phone-to-phone link first. If that can't link (common on 4G), the game switches by itself to a free public relay. The lobby shows which one each phone is using. Anyone who knew the room code could read moves sent through the relay, so don't type anything private in names.
+- The in-game menu's New game button is now called Main menu, and it asks before leaving.
+- Power-up, sabotage, shortcut, taxman and shield messages stay up long enough to read, even at 4x speed.
+- Anonymous crash reports: if the game hits an error, it sends a short note (the error and the game phase, nothing about the player) to the stats page, and tries to carry on by itself.
+- Bug hunt: a robot player tapped through 12 full games across every mode with no errors or stuck screens.
+
 ### What's new in 1.7.3
 - Game over has a clear Main menu button (it was labelled Change players).
 - The Back to results button no longer stays on screen after you return to the results.
@@ -45,6 +52,7 @@ Each round ends with a bank payment to every player for their unmortgaged homes.
 - If someone leaves, a bot plays for them. If the host drops, the others can finish the game with bots.
 - **Every piece moves at the same speed** now.
 - Online play uses [PeerJS](https://peerjs.com) (MIT licence, see `peerjs.LICENSE.txt`) and its free public service to connect phones.
+- When phones can't link directly, online play falls back to [MQTT.js](https://github.com/mqttjs/MQTT.js) (MIT licence, see `mqtt.LICENSE.md`) and the free public relay at shiftr.io.
 
 ### What's new in 1.5
 

@@ -64,9 +64,16 @@ reset();S.phase='buy';S.players[0].pos=unowned;S.players[0].cash=10;K.renderAll(
 const mg=d.querySelector('#modal #mg');if(mg){mg.click();await sleep(40);d.querySelector('#modal .mX').click();await sleep(40);ok('Property from Buy: X returns to buy sheet',shown()&&!!d.querySelector('#modal #yes'));}else ok('Property from Buy: button',false,'no #mg');
 reset();
 // Game over: Look at the board then back
-S.phase='over';S.winner=0;K.next();await sleep(200);
+S.players.forEach((p,k)=>{if(k)p.out=true;});S.stats=S.stats||[];S.stats[1]=Object.assign(S.stats[1]||{},{bought:1});S.phase='over';S.winner=0;K.next();await sleep(200);
 const lk=d.querySelector('#modal.show .sheet.over .lookB');ok('Game over: Look at the board',!!lk);
 if(lk){lk.click();await sleep(30);ok('Game over: board shows, pill to come back',M().classList.contains('peek')&&!!d.querySelector('.peekPill'));
-  d.querySelector('.peekPill').click();await sleep(30);ok('Game over: results back',!M().classList.contains('peek')&&!!d.querySelector('#modal.show .sheet.over #again'));}
+  d.querySelector('.peekPill').click();await sleep(30);ok('Game over: results back',!M().classList.contains('peek')&&!!d.querySelector('#modal.show .sheet.over #again'));
+  ok('Game over: no leftover Back to results button',!d.querySelector('.peekPill'));
+  d.querySelector('#modal .lookB').click();await sleep(30);ok('Game over: Look works a second time',M().classList.contains('peek')&&d.querySelectorAll('.peekPill').length===1);
+  d.querySelector('.peekPill').click();await sleep(30);}
+const mm=d.querySelector('#modal.show #set');ok('Game over: Main menu button',!!mm&&mm.textContent.trim()==='Main menu',mm&&mm.textContent);
+// bankrupt roasts read right
+{const lines=[...d.querySelectorAll('#modal .sheet.over .list > *')].map(x=>x.textContent.replace(/\s+/g,' ').trim());console.log(lines.join('\n'));}
+mm.click();await sleep(100);ok('Main menu goes home',!shown()&&!!d.querySelector('#now')&&!K.S,'S '+!!K.S);
 console.log('FAILS',res.filter(r=>r.startsWith('FAIL')).length);
 console.log('errs',errs.filter(x=>!/fonts/.test(x)).slice(0,5));process.exit(0);})();

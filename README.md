@@ -14,6 +14,11 @@ Tick **Steady rent** in Custom Game for a 10- or 25-round game. Leave it off for
 
 Each round ends with a bank payment to every player for their unmortgaged homes. The payment is based on list price, rounded to the nearest $10k per home. A single property earns 1%, a complete set earns 2%, one to four storeys earn 3–6%, and a tower earns 8%. Buildings of three storeys or more charge about 35% less landing rent. News and final-round multipliers affect landing rent only.
 
+### What's new in 1.7.3
+- Game over has a clear Main menu button (it was labelled Change players).
+- The Back to results button no longer stays on screen after you return to the results.
+- End-of-game roasts read right for players who went bankrupt ("1 place", not "1 places").
+
 ### What's new in 1.7.2
 - Every optional popup has a close X, and tapping outside closes it too.
 - Required choices (buy, ang bao, not enough cash, lobang, MRT, auction, COE bid, deal offer, Pick 1 of 2) have "Look at the board". It closes to the board, and a button on the action bar brings the choice back.

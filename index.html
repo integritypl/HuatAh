@@ -610,7 +610,7 @@ button.hb.daily b{font:800 20px/1.1 'Baloo 2',sans-serif}button.hb.daily small{f
 .sheet>h2:first-of-type,.sheet>h3:first-of-type{padding-right:34px}
 #modal.peek{background:transparent;align-items:flex-end;pointer-events:none}#modal.peek .peekPill{pointer-events:auto}
 #modal.peek>*:not(.peekPill){display:none}
-.peekPill{margin:0 0 calc(16px + env(safe-area-inset-bottom));padding:12px 22px;border:0;border-radius:999px;background:#c8102e;color:#fff;font:800 16px Nunito,sans-serif;box-shadow:0 6px 18px #0006;cursor:pointer}
+.peekPill{display:none}#modal.peek .peekPill{display:block}#modal .peekPill{margin:0 0 calc(16px + env(safe-area-inset-bottom));padding:12px 22px;border:0;border-radius:999px;background:#c8102e;color:#fff;font:800 16px Nunito,sans-serif;box-shadow:0 6px 18px #0006;cursor:pointer}
 .coeWhat{margin:8px 0 10px;padding:10px 12px;border-radius:12px;background:#fff6c9;border:2px solid #e8cf8f;color:#3b2414;font:700 13px/1.35 Nunito,sans-serif;text-align:left}.coeWhat b{display:block;font:800 14px Nunito,sans-serif;margin-bottom:2px;color:#8f1d1d}
 button.hb.custom{background:#fffaf0;border-color:#e8cf8f;color:#5a2a00}
 button.online.pass{background:#fffaf0;border-color:#e8cf8f;color:#5a2a00}
@@ -2973,10 +2973,10 @@ function dismiss() { const f = modalCancel; closeModal(); if (f) f(); }
 function peek() {
   modal.classList.add('peek');
   let pill = $('.peekPill', modal);
-  if (!pill) { pill = document.createElement('button'); pill.className = 'peekPill'; pill.textContent = 'Back to results'; pill.onclick = (e) => { e.stopPropagation(); Snd.click(); modal.classList.remove('peek'); }; modal.appendChild(pill); }
+  if (!pill) { pill = document.createElement('button'); pill.className = 'peekPill'; pill.textContent = 'Back to results'; pill.onclick = (e) => { e.stopPropagation(); Snd.click(); modal.classList.remove('peek'); pill.remove(); }; modal.appendChild(pill); }
 }
 modal.addEventListener('click', (e) => {
-  if (modal.classList.contains('peek')) { e.stopPropagation(); modal.classList.remove('peek'); return; }
+  if (modal.classList.contains('peek')) { e.stopPropagation(); modal.classList.remove('peek'); const pl = $('.peekPill', modal); if (pl) pl.remove(); return; }
   if (e.target === modal && modal.dataset.soft === '1') dismiss();
 });
 function soft(on) { modal.dataset.soft = on ? '1' : '0'; }
@@ -3401,7 +3401,13 @@ function roastAll(rank) {
   const top = (key) => { let bk = -1, bv = 0; S.players.forEach((p, k) => { if (!p.out && g(k, key) > bv) { bv = g(k, key); bk = k; } }); return bk; };
   const out = {}, used = new Set();
   const give = (k, t, line) => { if (k < 0 || out[k] || used.has(t)) return; out[k] = [t, line]; used.add(t); };
-  rank.forEach((r) => { if (r.p.out) give(r.k, 'Financial Disaster', g(r.k, 'bought') ? 'Bought ' + g(r.k, 'bought') + ' places. Could not pay the bills. Back to the BTO queue.' : 'Ran out of cash before the fun started.'); });
+  const broke = [
+    ['Financial Disaster', (n) => n ? 'Bought ' + n + (n === 1 ? ' place' : ' places') + '. Could not pay the bills. Back to the BTO queue.' : 'Ran out of cash before the fun started.'],
+    ['Kena Bankrupt', () => 'Spent big, earned small. The bank says bye bye.'],
+    ['Back to Renting', () => 'Sold everything to pay rent. Now sharing a room in Yishun.'],
+  ];
+  let bi = 0;
+  rank.slice().reverse().forEach((r) => { if (r.p.out && bi < broke.length) { const [t, f] = broke[bi++]; give(r.k, t, f(g(r.k, 'bought'))); } });
   const w = rank[0].k, owns = S.own.filter((o) => o === w).length;
   if (owns >= N * 0.35) give(w, 'Property Tycoon', 'Owns ' + owns + ' places. Still complains about GST.');
   else give(w, 'Quiet Millionaire', 'Never showed off. Just counted the money.');
@@ -3413,11 +3419,11 @@ function roastAll(rank) {
   const k6 = top('tekong'); if (k6 >= 0 && g(k6, 'tekong') >= 2) give(k6, 'Tekong Regular', g(k6, 'tekong') + ' trips to Tekong. Practically a resident.');
   const k7 = top('tenants'); if (k7 >= 0 && g(k7, 'tenants') > 300) give(k7, 'Landlord Life', 'Tenants paid ' + fmt(g(k7, 'tenants')) + '. Passive income king.');
   const k8 = top('ang'); if (k8 >= 0 && g(k8, 'ang') > 0) give(k8, 'Ang Bao Hunter', fmt(g(k8, 'ang')) + ' from hawker ang baos. Uncle\'s favourite.');
-  const k9 = top('bought'); if (k9 >= 0) give(k9, 'Shopaholic', g(k9, 'bought') + ' places bought. Never saw a showflat they did not like.');
+  const k9 = top('bought'); if (k9 >= 0) give(k9, 'Shopaholic', g(k9, 'bought') + (g(k9, 'bought') === 1 ? ' place' : ' places') + ' bought. Never saw a showflat they did not like.');
   const last = rank[rank.length - 1].k;
-  give(last, 'Still Renting', 'Next game confirm huat. Maybe.');
-  rank.forEach((r) => give(r.k, 'Steady Lah', 'Middle of the pack, zero drama.'));
-  rank.forEach((r) => { if (!out[r.k]) out[r.k] = ['Steady Lah', 'Middle of the pack, zero drama.']; });
+  if (!S.players[last].out) give(last, 'Still Renting', 'Next game confirm huat. Maybe.');
+  rank.forEach((r) => { if (!r.p.out) give(r.k, 'Steady Lah', 'Middle of the pack, zero drama.'); });
+  rank.forEach((r) => { if (!out[r.k]) out[r.k] = r.p.out ? ['Game Over Lah', 'Ran out of money. Better luck next CNY.'] : ['Steady Lah', 'Middle of the pack, zero drama.']; });
   return out;
 }
 function countUp(el, v, delay, dur) {
@@ -3460,7 +3466,7 @@ function gameOver() {
   const steps = rank.length, gap = 0.9, roll = gap * (steps - 1) + 1.4;
   const roasts = roastAll(rank);
   soft(false); modalOpt({ peek: true });
-  openModal(`<div class="sheet over" style="max-width:440px;text-align:center"><div class="kingtok" style="width:70px;height:70px;margin:0 auto">${Art.token(w.token)}</div><h2 class="ovh"><span class="wait">And the richest one is...</span><span class="won">${esc(H.say(w.name, 'win'))}!</span></h2><div class="list">${rank.map((r, n) => `<div class="li rv" style="border-left-color:${r.p.color};animation-delay:${(n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2)}s"><div class="t" style="text-align:left"><b>${n + 1}. ${esc(r.p.name)}</b><small class="roast"><b>${esc(roasts[r.k][0])}.</b> ${esc(roasts[r.k][1])}</small><small>${r.p.out ? 'Bankrupt, GG' : 'Worth <b class="cnt" data-v="' + r.v + '" data-d="' + (n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2) + '">$0</b>'}</small>${r.p.out ? '' : `<small class="breakdown">${fmt(r.p.cash)} cash + ${fmt(r.v - r.p.cash)} property${S.steady ? ' · Lease earnings ' + fmt(r.p.leases || 0) : ''}</small>`}</div></div>`).join('')}</div>${dailyResult()}<div class="tallywrap rv" style="animation-delay:${(roll + 1.8).toFixed(2)}s">${tallyHTML(S.players.map((p) => p.name), w.name)}</div>${NET && !NET.host ? '<p class="wait">The host can start a rematch.</p><div class="row" style="justify-content:center"><button class="alt" id="set">Leave room</button></div>' : `<div class="row" style="justify-content:center"><button class="big" id="again">Rematch</button><button class="alt" id="share">Share result</button><button class="alt" id="set">${NET ? 'Close room' : 'Change players'}</button></div>`}</div>`, (m) => {
+  openModal(`<div class="sheet over" style="max-width:440px;text-align:center"><div class="kingtok" style="width:70px;height:70px;margin:0 auto">${Art.token(w.token)}</div><h2 class="ovh"><span class="wait">And the richest one is...</span><span class="won">${esc(H.say(w.name, 'win'))}!</span></h2><div class="list">${rank.map((r, n) => `<div class="li rv" style="border-left-color:${r.p.color};animation-delay:${(n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2)}s"><div class="t" style="text-align:left"><b>${n + 1}. ${esc(r.p.name)}</b><small class="roast"><b>${esc(roasts[r.k][0])}.</b> ${esc(roasts[r.k][1])}</small><small>${r.p.out ? 'Bankrupt, GG' : 'Worth <b class="cnt" data-v="' + r.v + '" data-d="' + (n === 0 ? roll : gap * (steps - 1 - n)).toFixed(2) + '">$0</b>'}</small>${r.p.out ? '' : `<small class="breakdown">${fmt(r.p.cash)} cash + ${fmt(r.v - r.p.cash)} property${S.steady ? ' · Lease earnings ' + fmt(r.p.leases || 0) : ''}</small>`}</div></div>`).join('')}</div>${dailyResult()}<div class="tallywrap rv" style="animation-delay:${(roll + 1.8).toFixed(2)}s">${tallyHTML(S.players.map((p) => p.name), w.name)}</div>${NET && !NET.host ? '<p class="wait">The host can start a rematch.</p><div class="row" style="justify-content:center"><button class="alt" id="set">Leave room</button></div>' : `<div class="row" style="justify-content:center"><button class="big" id="again">Rematch</button><button class="alt" id="share">Share result</button><button class="alt" id="set">${NET ? 'Close room' : 'Main menu'}</button></div>`}</div>`, (m) => {
     m.querySelectorAll('.cnt').forEach((c) => countUp(c, +c.dataset.v, +c.dataset.d * 1000, 900));
     const sh = $('#share', m);
     if (sh) sh.onclick = () => shareResult(rank, roasts, sh);

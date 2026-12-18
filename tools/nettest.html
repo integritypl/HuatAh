@@ -1,0 +1,58 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Huat Ah! online test</title>
+<style>body{font:14px sans-serif;margin:8px}iframe{width:390px;height:700px;border:1px solid #999}pre{white-space:pre-wrap}</style>
+<p>Two copies of the game in one page: left hosts, right joins through the relay only. Stats are off.</p>
+<pre id="log">starting...</pre>
+<iframe id="A"></iframe><iframe id="B"></iframe>
+<script>
+const q = new URLSearchParams(location.search), v = q.get('v') || Date.now();
+const mode = q.get('mode') || 'relay';
+const L = (...a) => { document.getElementById('log').textContent += '\n' + a.join(' '); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const A = document.getElementById('A'), B = document.getElementById('B');
+A.src = '../index.html?nostats=1&v=' + v;
+B.src = '../index.html?nostats=1&v=' + v + (mode === 'relay' ? '&relay=1' : '');
+const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < ms) { const r = f(); if (r) return r; await sleep(200); } return null; };
+const $ = (w, s) => w.contentDocument && w.contentDocument.querySelector(s);
+const type = (w, el, val) => { el.value = val; el.dispatchEvent(new w.contentWindow.Event('input')); };
+function tap(w) { // one step of play, like a player
+  const d = w.contentDocument, m = d.querySelector('#modal.show');
+  if (m) { for (const s of ['#aout', '#no', '#ok', '#cb', '#sw', '#twoGo', '[data-ang]', '[data-r]', '#n', '#auto', '#x']) { const b = m.querySelector(s); if (b && !b.disabled) { b.click(); return; } } return; }
+  const K = w.contentWindow.__huat; if (K.busy) return;
+  const acts = [...d.querySelectorAll('#acts button')];
+  const main = acts.find((b) => b.classList.contains('big') && !b.disabled) || acts.find((b) => !b.disabled);
+  if (main) main.click();
+}
+(async () => {
+  document.getElementById('log').textContent = 'mode ' + mode;
+  await until(() => A.contentWindow && A.contentWindow.__huat && B.contentWindow && B.contentWindow.__huat, 20000);
+  const t0 = Date.now();
+  $(A, '#friends').click(); await sleep(300); $(A, '#fOn').click(); await sleep(300); type(A, $(A, '#onm'), 'Host'); $(A, '#hostB').click();
+  const code = await until(() => { const r = $(A, '.roomcode'); return r && r.textContent; }, 30000);
+  if (!code) { L('FAIL host: no room.', ($(A, '#err') || {}).textContent, ($(A, '.errcode') || {}).textContent); return; }
+  L('host room', code, 'in', Date.now() - t0, 'ms |', $(A, '.lobby .errcode').textContent);
+  const t1 = Date.now();
+  $(B, '#friends').click(); await sleep(300); $(B, '#fOn').click(); await sleep(300); type(B, $(B, '#onm'), 'Guest'); $(B, '#code').value = code; $(B, '#joinB').click();
+  const joined = await until(() => $(B, '.lobby') || ($(B, '#joinB') && !$(B, '#joinB').disabled && $(B, '.errcode')), 60000);
+  if (!$(B, '.lobby')) { L('FAIL guest join:', ($(B, '#err') || {}).textContent, '|', ($(B, '.errcode') || {}).textContent); return; }
+  L('guest joined in', Date.now() - t1, 'ms |', $(B, '.lobby p').textContent.trim());
+  await until(() => [...A.contentDocument.querySelectorAll('.lobby .li small')].some((x) => /Joined/.test(x.textContent)), 15000);
+  L('host sees:', [...A.contentDocument.querySelectorAll('.lobby .li small')].map((x) => x.textContent).join(' / '));
+  const bb = $(A, '.botsRow [data-b="1"]'); if (bb) bb.click(); await sleep(500);
+  $(A, '#startB').click();
+  const st = await until(() => B.contentWindow.__huat.S, 30000);
+  L(st ? 'PASS game started on guest, state ' + JSON.stringify(st).length + ' bytes' : 'FAIL game did not start on guest');
+  if (!st) return;
+  const t2 = Date.now(); let checks = 0, mism = 0;
+  while (Date.now() - t2 < (+q.get('secs') || 90) * 1000) {
+    tap(A); tap(B); await sleep(150);
+    const KA = A.contentWindow.__huat, KB = B.contentWindow.__huat;
+    if (KA.S && KA.S.phase === 'over') break;
+    if (!KA.busy && !KB.busy && KA.NET && !KA.NET.pend.length && Math.random() < 0.1) { await sleep(1500); if (!KA.busy && !KB.busy) { checks++; if (JSON.stringify(KA.S) !== JSON.stringify(KB.S)) mism++; } }
+  }
+  const KA = A.contentWindow.__huat, KB = B.contentWindow.__huat;
+  L('played: host round', KA.S.round, 'phase', KA.S.phase, '| guest round', KB.S && KB.S.round, '| state checks', checks, 'mismatches', mism);
+  L(mism === 0 && checks > 0 ? 'PASS states match' : 'CHECK states');
+  L('DONE');
+})().catch((e) => L('ERROR', e && e.stack || e));
+</script>

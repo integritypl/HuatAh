@@ -1499,7 +1499,8 @@ function dailyResult() {
 }
 
 // Anonymous play counts (GoatCounter, no cookies, no names). Only on the GitHub site.
-const STATS_ON = /(^|\.)github\.io$/.test(location.hostname);
+const STATS_ON = /(^|\.)github\.io$/.test(location.hostname) && !/[?&]nostats=1/.test(location.search);
+const APP_VER = '1.7.5';
 if (STATS_ON) {
   const g = document.createElement('script');
   g.async = true; g.src = 'https://gc.zgo.at/count.js';
@@ -1909,31 +1910,35 @@ const relayNet = makeRelayNet(() => window.mqtt ? Promise.resolve(window.mqtt) :
   document.head.appendChild(s);
 }), RELAY_URL);
 // Try the private direct link first; if it can't link within a few seconds, use the relay.
+const errTag = (e) => (e && (e.type || e.message)) || 'unknown';
 const bothNet = {
   async host(code, onConn) {
     const [d, r] = await Promise.allSettled([peerNet.host(code, (c) => { c.via = 'direct'; onConn(c); }), relayNet.host(code, (c) => { c.via = 'relay'; onConn(c); })]);
     const taken = [d, r].some((x) => x.status === 'rejected' && x.reason && x.reason.type === 'unavailable-id');
     if (taken) { [d, r].forEach((x) => { if (x.status === 'fulfilled') x.value.close(); }); throw Object.assign(new Error('taken'), { type: 'unavailable-id' }); }
-    if (d.status === 'rejected' && r.status === 'rejected') throw d.reason;
+    if (d.status === 'rejected' && r.status === 'rejected') { const e = d.reason || new Error('network'); e.detail = 'host direct ' + errTag(d.reason) + ', relay ' + errTag(r.reason); throw e; }
     const rooms = [d, r].filter((x) => x.status === 'fulfilled').map((x) => x.value);
-    return { close: () => rooms.forEach((x) => x.close()) };
+    return { relay: r.status === 'fulfilled', direct: d.status === 'fulfilled', close: () => rooms.forEach((x) => x.close()) };
   },
   async join(code) {
     if (/[?&]relay=1/.test(location.search)) return relayNet.join(code); // test switch: relay only
-    let direct = null, done = false;
+    let done = false, dErr = 'waiting';
     const dp = peerNet.join(code).then((c) => { if (done) { c.close(); return null; } c.via = 'direct'; return c; });
     dp.catch(() => { /* handled below */ });
-    const first = await Promise.race([dp.then((c) => ({ c }), (e) => ({ e })), new Promise((r) => setTimeout(() => r({ wait: true }), 8000))]);
+    const first = await Promise.race([dp.then((c) => ({ c }), (e) => ({ e })), new Promise((r) => setTimeout(() => r({ wait: true }), 6000))]);
     if (first.c) { done = true; return first.c; }
-    direct = first.e || null;
+    if (first.e) dErr = errTag(first.e);
     try {
       const c = await relayNet.join(code);
       done = true;
       return c;
     } catch (e) {
-      if (first.wait) { try { const c = await dp; if (c) return c; } catch (x) { direct = x; } }
+      if (first.wait) { try { const c = await dp; if (c) { done = true; return c; } } catch (x) { dErr = errTag(x); } }
       done = true;
-      throw (e && e.type === 'peer-unavailable' && direct) ? direct : e;
+      // Both failed: say "no room" only if neither way could find it.
+      const out = Object.assign(new Error(errTag(e)), { type: e && e.type === 'peer-unavailable' && dErr !== 'peer-unavailable' ? 'connect' : (e && e.type) || 'connect' });
+      out.detail = 'direct ' + dErr + ', relay ' + errTag(e);
+      throw out;
     }
   },
 };
@@ -1966,6 +1971,7 @@ const netErrText = (e) => {
   if (t === 'timeout') return 'The room did not answer. Check the code, or ask the host to keep the game open.';
   return 'Could not connect. Try again.';
 };
+const netErrCode = (e) => { const d = e && e.detail; const t = (e && (e.type || e.message)) || 'unknown'; return 'v' + APP_VER + ' · ' + (d || t); };
 function freeToken(used, want) {
   if (want != null && !used.has(want)) return want;
   for (let i = 0; i < Art.TOKENS.length; i++) if (!used.has(i)) return i;
@@ -1981,14 +1987,14 @@ function myDefaults() {
 function onlineSheet(code, err) {
   const d = myDefaults();
   const st = { name: d.name, token: d.token };
-  function draw(note) {
+  function draw(note, why) {
     soft(true);
     openModal(`<div class="sheet online"><h2>Play online</h2><p>Each person plays on their own phone. One person hosts and shares the room code.</p>
       <div class="me"><button class="chr" id="chr" aria-label="Change your character">${Art.token(st.token)}</button><input id="onm" maxlength="14" placeholder="Your name" value="${esc(st.name)}" aria-label="Your name"></div>
       <button class="big" id="hostB">Host a room</button>
       <div class="or">or join a friend's room</div>
       <div class="joinRow"><input id="code" maxlength="4" placeholder="CODE" autocapitalize="characters" autocomplete="off" value="${esc(code || '')}" aria-label="Room code"><button class="big go" id="joinB">Join</button></div>
-      <p class="err" id="err" aria-live="polite">${esc(note || '')}</p>
+      <p class="err" id="err" aria-live="polite">${esc(note || '')}</p>${why ? `<p class="errcode"><small>${esc(why)}</small></p>` : ''}
       <div class="row"><button class="alt" id="x">Back</button></div></div>`, (m) => {
       const nameNow = () => ($('#onm', m).value || '').trim().slice(0, 14);
       $('#onm', m).oninput = () => { st.name = $('#onm', m).value; };
@@ -1998,14 +2004,14 @@ function onlineSheet(code, err) {
       $('#hostB', m).onclick = async () => {
         const name = nameNow(); if (!name) { $('#err', m).textContent = 'Type your name first.'; $('#onm', m).focus(); return; }
         save(); Snd.click(); $('#err', m).textContent = 'Opening a room...'; $('#hostB', m).disabled = true;
-        try { await hostRoom(name, st.token); } catch (e) { NET = null; draw(netErrText(e)); }
+        try { await hostRoom(name, st.token); } catch (e) { NET = null; draw(netErrText(e), netErrCode(e)); }
       };
       const join = async () => {
         const name = nameNow(), c = ($('#code', m).value || '').trim().toUpperCase();
         if (!name) { $('#err', m).textContent = 'Type your name first.'; $('#onm', m).focus(); return; }
         if (!/^[A-Z]{4}$/.test(c)) { $('#err', m).textContent = 'Room codes have 4 letters.'; $('#code', m).focus(); return; }
         save(); Snd.click(); $('#err', m).textContent = 'Joining room ' + c + '...'; $('#joinB', m).disabled = true;
-        try { await joinRoom(c, name, st.token); } catch (e) { NET = null; st.name = name; code = c; draw(netErrText(e)); }
+        try { await joinRoom(c, name, st.token); } catch (e) { NET = null; st.name = name; code = c; draw(netErrText(e), netErrCode(e)); }
       };
       $('#joinB', m).onclick = join;
       $('#code', m).onkeydown = (e) => { if (e.key === 'Enter') join(); };
@@ -2022,7 +2028,7 @@ async function hostRoom(name, token) {
     try { room = await netLib().host(code, hostOnConn); } catch (e) { if (!e || e.type !== 'unavailable-id') throw e; }
   }
   if (!room) throw new Error('busy');
-  NET = { host: true, code, room, name, token, me: 0, guests: [], pend: [], bots: 0, started: false };
+  NET = { host: true, code, room, relayOk: !!(room && room.relay), name, token, me: 0, guests: [], pend: [], bots: 0, started: false };
   track('online-host', 'Hosted a room');
   drawLobby();
 }
@@ -2096,7 +2102,7 @@ function drawLobby() {
   const people = lobbyPeople(), maxBots = MAX_SEATS - people.length;
   const link = STATS_ON ? location.origin + location.pathname + '?join=' + NET.code : '';
   soft(false);
-  openModal(`<div class="sheet online lobby"><h2>Your room is open</h2><p>Friends open Huat Ah!, tap <b>Play online</b> and type this code:</p>
+  openModal(`<div class="sheet online lobby"><h2>Your room is open</h2><p>Friends open Huat Ah!, tap <b>Play online</b> and type this code:</p><p class="errcode"><small>v${APP_VER} · ${NET.relayOk ? 'backup relay ready' : 'backup relay not reachable'}</small></p>
     <div class="roomcode" aria-label="Room code ${NET.code.split('').join(' ')}">${NET.code}</div>
     ${link ? '<div class="row" style="justify-content:center"><button class="alt" id="share">Share invite link</button></div>' : ''}
     <div class="list">${people.map((p, k) => `<div class="li" style="border-left-color:${COLORS[k]}"><div class="tk">${Art.token(p.token)}</div><div class="t"><b>${esc(p.name)}</b><small>${p.host ? 'Host (you)' : 'Joined' + (viaText(p.via) ? ', ' + viaText(p.via) : '')}</small></div></div>`).join('')}

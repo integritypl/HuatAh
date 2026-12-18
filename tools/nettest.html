@@ -11,7 +11,7 @@ const L = (...a) => { document.getElementById('log').textContent += '\n' + a.joi
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const A = document.getElementById('A'), B = document.getElementById('B');
 A.src = '../index.html?nostats=1&v=' + v;
-B.src = '../index.html?nostats=1&v=' + v + (mode === 'relay' ? '&relay=1' : '');
+B.src = '../index.html?nostats=1&v=' + v + ({ relay: '&relay=1', relay2: '&relay=2', direct: '&direct=1' }[mode] || '');
 const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < ms) { const r = f(); if (r) return r; await sleep(200); } return null; };
 const $ = (w, s) => w.contentDocument && w.contentDocument.querySelector(s);
 const type = (w, el, val) => { el.value = val; el.dispatchEvent(new w.contentWindow.Event('input')); };

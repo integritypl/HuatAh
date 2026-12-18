@@ -1500,7 +1500,7 @@ function dailyResult() {
 
 // Anonymous play counts (GoatCounter, no cookies, no names). Only on the GitHub site.
 const STATS_ON = /(^|\.)github\.io$/.test(location.hostname) && !/[?&]nostats=1/.test(location.search);
-const APP_VER = '1.7.5';
+const APP_VER = '1.7.6';
 if (STATS_ON) {
   const g = document.createElement('script');
   g.async = true; g.src = 'https://gc.zgo.at/count.js';
@@ -1802,6 +1802,7 @@ const peerNet = {
 // Relay: when phones can't link directly (common on 4G), moves go through a free public
 // MQTT relay instead. Anyone who knows the room code could read the moves and names.
 const RELAY_URL = 'wss://public.cloud.shiftr.io';
+const RELAY_URL2 = 'wss://broker.emqx.io:8084/mqtt';
 const RELAY_STALE = 120000;
 function makeRelayNet(getLib, url) {
   const rid = () => Math.random().toString(36).slice(2, 10);
@@ -1843,7 +1844,7 @@ function makeRelayNet(getLib, url) {
       });
       if (taken) { cl.end(true); throw Object.assign(new Error('taken'), { type: 'unavailable-id' }); }
       const guests = new Map();
-      const announce = () => pub(cl, b + '/host', { id: me, ts: Date.now() }, true);
+      const announce = () => pub(cl, b + '/host', { id: me, ts: Date.now(), v: APP_VER }, true);
       announce();
       cl.subscribe(b + '/up', { qos: 1 });
       cl.on('message', (topic, msg) => {
@@ -1870,16 +1871,17 @@ function makeRelayNet(getLib, url) {
       }, 5000);
       return { via: 'relay', close: () => { clearInterval(tick); guests.forEach((g) => g.close()); pub(cl, b + '/host', null, true); setTimeout(() => { try { cl.end(); } catch (e) { /* ignore */ } }, 300); } };
     },
-    async join(code) {
+    // Step 1: connect and look for the room. Resolves { seen, v, link(), quit() }.
+    async probe(code) {
       const b = base(code), me = rid();
       const cl = await client();
       const quit = () => { try { cl.end(true); } catch (e) { /* ignore */ } };
-      let c = null, ready = null;
+      let c = null, ready = null, hostV = null;
       const okSeen = new Promise((r) => { ready = r; });
-      const hostSeen = new Promise((ok) => {
+      const seen = await new Promise((ok) => {
         cl.on('message', (topic, msg) => {
           const p = parse(msg);
-          if (topic === b + '/host') { if (p && Date.now() - p.ts < RELAY_STALE) ok(true); return; }
+          if (topic === b + '/host') { if (p && Date.now() - p.ts < RELAY_STALE) { hostV = p.v || 'old'; ok(true); } return; }
           if (topic !== b + '/to/' + me || !p) return;
           if (p.t === 'ok') { ready(); if (c) c.last = Date.now(); return; }
           if (!c) return;
@@ -1889,55 +1891,85 @@ function makeRelayNet(getLib, url) {
         cl.subscribe([b + '/host', b + '/to/' + me], { qos: 1 });
         setTimeout(() => ok(false), 6000);
       });
-      if (!(await hostSeen)) { quit(); throw Object.assign(new Error('none'), { type: 'peer-unavailable' }); }
-      c = conn((m) => pub(cl, b + '/up', Object.assign({ g: me }, m)), () => pub(cl, b + '/up', { g: me, t: 'x' }));
-      const hello = () => pub(cl, b + '/up', { g: me, t: 'h' });
-      hello();
-      const again = setInterval(hello, 2000);
-      const linked = await Promise.race([okSeen.then(() => true), new Promise((r) => setTimeout(() => r(false), 10000))]);
-      clearInterval(again);
-      if (!linked) { quit(); throw Object.assign(new Error('connect'), { type: 'connect' }); }
-      const tick = setInterval(() => { pub(cl, b + '/up', { g: me, t: 'p' }); if (Date.now() - c.last > 30000) { c.end(true); quit(); } }, 5000);
-      c.on('close', () => { clearInterval(tick); setTimeout(quit, 300); });
-      c.via = 'relay';
-      return c;
+      if (!seen) quit();
+      return {
+        seen, v: hostV, quit,
+        // Step 2: say hello and wait for the host to answer.
+        async link() {
+          c = conn((m) => pub(cl, b + '/up', Object.assign({ g: me }, m)), () => pub(cl, b + '/up', { g: me, t: 'x' }));
+          const hello = () => pub(cl, b + '/up', { g: me, t: 'h' });
+          hello();
+          const again = setInterval(hello, 2000);
+          const linked = await Promise.race([okSeen.then(() => true), new Promise((r) => setTimeout(() => r(false), 10000))]);
+          clearInterval(again);
+          if (!linked) { quit(); throw Object.assign(new Error('connect'), { type: 'connect' }); }
+          const tick = setInterval(() => { pub(cl, b + '/up', { g: me, t: 'p' }); if (Date.now() - c.last > 30000) { c.end(true); quit(); } }, 5000);
+          c.on('close', () => { clearInterval(tick); setTimeout(quit, 300); });
+          c.via = 'relay';
+          return c;
+        },
+      };
+    },
+    async join(code) {
+      const pr = await this.probe(code);
+      if (!pr.seen) throw Object.assign(new Error('none'), { type: 'peer-unavailable' });
+      return pr.link();
     },
   };
 }
-const relayNet = makeRelayNet(() => window.mqtt ? Promise.resolve(window.mqtt) : new Promise((ok, no) => {
+let mqttP = null;
+const mqttLib = () => window.mqtt ? Promise.resolve(window.mqtt) : (mqttP = mqttP || new Promise((ok, no) => {
   const s = document.createElement('script');
-  s.src = 'mqtt.min.js'; s.onload = () => ok(window.mqtt); s.onerror = () => no(Object.assign(new Error('load'), { type: 'load' }));
+  s.src = 'mqtt.min.js'; s.onload = () => ok(window.mqtt); s.onerror = () => { mqttP = null; no(Object.assign(new Error('load'), { type: 'load' })); };
   document.head.appendChild(s);
-}), RELAY_URL);
-// Try the private direct link first; if it can't link within a few seconds, use the relay.
+}));
+// Two independent public relays, so one being down doesn't stop a game.
+const relayNet = makeRelayNet(mqttLib, RELAY_URL);
+const relayNet2 = makeRelayNet(mqttLib, RELAY_URL2);
 const errTag = (e) => (e && (e.type || e.message)) || 'unknown';
+const verErr = (v) => Object.assign(new Error('version'), { type: 'version', hostV: v });
+// Relay first: it works on any network, like a normal game server. The direct link is the backup.
 const bothNet = {
   async host(code, onConn) {
-    const [d, r] = await Promise.allSettled([peerNet.host(code, (c) => { c.via = 'direct'; onConn(c); }), relayNet.host(code, (c) => { c.via = 'relay'; onConn(c); })]);
-    const taken = [d, r].some((x) => x.status === 'rejected' && x.reason && x.reason.type === 'unavailable-id');
-    if (taken) { [d, r].forEach((x) => { if (x.status === 'fulfilled') x.value.close(); }); throw Object.assign(new Error('taken'), { type: 'unavailable-id' }); }
-    if (d.status === 'rejected' && r.status === 'rejected') { const e = d.reason || new Error('network'); e.detail = 'host direct ' + errTag(d.reason) + ', relay ' + errTag(r.reason); throw e; }
-    const rooms = [d, r].filter((x) => x.status === 'fulfilled').map((x) => x.value);
-    return { relay: r.status === 'fulfilled', direct: d.status === 'fulfilled', close: () => rooms.forEach((x) => x.close()) };
+    const tag = (via) => (c) => { c.via = via; onConn(c); };
+    const all = await Promise.allSettled([relayNet.host(code, tag('relay')), relayNet2.host(code, tag('relay')), peerNet.host(code, tag('direct'))]);
+    const [r1, r2, d] = all;
+    const taken = all.some((x) => x.status === 'rejected' && x.reason && x.reason.type === 'unavailable-id');
+    if (taken) { all.forEach((x) => { if (x.status === 'fulfilled') x.value.close(); }); throw Object.assign(new Error('taken'), { type: 'unavailable-id' }); }
+    if (all.every((x) => x.status === 'rejected')) { const e = d.reason || new Error('network'); e.detail = 'host relay ' + errTag(r1.reason) + '/' + errTag(r2.reason) + ', direct ' + errTag(d.reason); throw e; }
+    const rooms = all.filter((x) => x.status === 'fulfilled').map((x) => x.value);
+    return { relay: r1.status === 'fulfilled' || r2.status === 'fulfilled', relays: (r1.status === 'fulfilled' ? 1 : 0) + (r2.status === 'fulfilled' ? 1 : 0), direct: d.status === 'fulfilled', close: () => rooms.forEach((x) => x.close()) };
   },
   async join(code) {
-    if (/[?&]relay=1/.test(location.search)) return relayNet.join(code); // test switch: relay only
-    let done = false, dErr = 'waiting';
-    const dp = peerNet.join(code).then((c) => { if (done) { c.close(); return null; } c.via = 'direct'; return c; });
-    dp.catch(() => { /* handled below */ });
-    const first = await Promise.race([dp.then((c) => ({ c }), (e) => ({ e })), new Promise((r) => setTimeout(() => r({ wait: true }), 6000))]);
-    if (first.c) { done = true; return first.c; }
-    if (first.e) dErr = errTag(first.e);
+    const q = location.search;
+    if (/[?&]relay=1/.test(q)) return relayNet.join(code); // test switches
+    if (/[?&]relay=2/.test(q)) return relayNet2.join(code);
+    if (/[?&]direct=1/.test(q)) return peerNet.join(code);
+    // 1. Look for the room on both relays at once and link through the first that has it.
+    const probes = [relayNet, relayNet2].map((n) => n.probe(code).catch((e) => ({ seen: false, err: e })));
+    const tags = ['-', '-'];
+    let rErr = null;
+    const winner = await new Promise((done) => {
+      let left = probes.length;
+      probes.forEach((p, i) => p.then((r) => {
+        tags[i] = r.seen ? 'found' : errTag(r.err || { type: 'none' });
+        if (r.seen) done({ r, i }); else if (--left === 0) done(null);
+      }));
+    });
+    if (winner) {
+      probes.forEach((p, i) => { if (i !== winner.i) p.then((r) => r.quit && r.quit()); });
+      if (winner.r.v !== APP_VER) { winner.r.quit(); throw Object.assign(verErr(winner.r.v), { detail: 'host v' + winner.r.v + ', you v' + APP_VER }); }
+      try { return await winner.r.link(); } catch (e) { rErr = e; tags[winner.i] = 'found, ' + errTag(e); }
+    }
+    // 2. Neither relay worked: try the direct link.
     try {
-      const c = await relayNet.join(code);
-      done = true;
+      const c = await peerNet.join(code);
+      c.via = 'direct';
       return c;
     } catch (e) {
-      if (first.wait) { try { const c = await dp; if (c) { done = true; return c; } } catch (x) { dErr = errTag(x); } }
-      done = true;
-      // Both failed: say "no room" only if neither way could find it.
-      const out = Object.assign(new Error(errTag(e)), { type: e && e.type === 'peer-unavailable' && dErr !== 'peer-unavailable' ? 'connect' : (e && e.type) || 'connect' });
-      out.detail = 'direct ' + dErr + ', relay ' + errTag(e);
+      const noneAnywhere = !winner && e && e.type === 'peer-unavailable';
+      const out = Object.assign(new Error(errTag(e)), { type: noneAnywhere ? 'peer-unavailable' : (rErr || (winner ? null : tags.every((t) => t === 'none') ? null : { type: 'network' }) || e || {}).type || 'connect' });
+      out.detail = 'relay ' + tags.join('/') + ', direct ' + errTag(e);
       throw out;
     }
   },
@@ -1968,6 +2000,7 @@ const netErrText = (e) => {
   if (t === 'load' || t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') return 'Could not reach the online service. Check your internet and try again.';
   if (t === 'browser-incompatible') return 'This browser cannot play online. Try Safari or Chrome.';
   if (t === 'connect') return 'Found the room but could not link the phones, even through the relay. Check both phones have internet, then join again.';
+  if (t === 'version') return 'Your phones are on different versions of the game. Both of you close the game, open it again from the link, then try again.';
   if (t === 'timeout') return 'The room did not answer. Check the code, or ask the host to keep the game open.';
   return 'Could not connect. Try again.';
 };
@@ -1985,6 +2018,7 @@ function myDefaults() {
 
 // Start screen: host or join
 function onlineSheet(code, err) {
+  checkUpdate();
   const d = myDefaults();
   const st = { name: d.name, token: d.token };
   function draw(note, why) {
@@ -2028,7 +2062,7 @@ async function hostRoom(name, token) {
     try { room = await netLib().host(code, hostOnConn); } catch (e) { if (!e || e.type !== 'unavailable-id') throw e; }
   }
   if (!room) throw new Error('busy');
-  NET = { host: true, code, room, relayOk: !!(room && room.relay), name, token, me: 0, guests: [], pend: [], bots: 0, started: false };
+  NET = { host: true, code, room, relayOk: !!(room && room.relay), relays: (room && room.relays) || 0, name, token, me: 0, guests: [], pend: [], bots: 0, started: false };
   track('online-host', 'Hosted a room');
   drawLobby();
 }
@@ -2102,7 +2136,7 @@ function drawLobby() {
   const people = lobbyPeople(), maxBots = MAX_SEATS - people.length;
   const link = STATS_ON ? location.origin + location.pathname + '?join=' + NET.code : '';
   soft(false);
-  openModal(`<div class="sheet online lobby"><h2>Your room is open</h2><p>Friends open Huat Ah!, tap <b>Play online</b> and type this code:</p><p class="errcode"><small>v${APP_VER} · ${NET.relayOk ? 'backup relay ready' : 'backup relay not reachable'}</small></p>
+  openModal(`<div class="sheet online lobby"><h2>Your room is open</h2><p>Friends open Huat Ah!, tap <b>Play online</b> and type this code:</p><p class="errcode"><small>v${APP_VER} · ${NET.relays ? 'online relays ready: ' + NET.relays + ' of 2' : 'relays not reachable, direct link only'}</small></p>
     <div class="roomcode" aria-label="Room code ${NET.code.split('').join(' ')}">${NET.code}</div>
     ${link ? '<div class="row" style="justify-content:center"><button class="alt" id="share">Share invite link</button></div>' : ''}
     <div class="list">${people.map((p, k) => `<div class="li" style="border-left-color:${COLORS[k]}"><div class="tk">${Art.token(p.token)}</div><div class="t"><b>${esc(p.name)}</b><small>${p.host ? 'Host (you)' : 'Joined' + (viaText(p.via) ? ', ' + viaText(p.via) : '')}</small></div></div>`).join('')}
@@ -2199,10 +2233,34 @@ function guestLost() {
     $('#end', m).onclick = () => { closeModal(); S = null; setup(); };
   });
 }
+// New-version check: GitHub Pages can serve an old copy for a while, and two phones on
+// different versions can't play online together. Offer a one-tap update when no game is running.
+const cmpVer = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
+let newVer = null;
+function showUpdate() {
+  if (!newVer || document.getElementById('upd') || (S && S.phase !== 'over') || NET) return;
+  const d = document.createElement('div');
+  d.id = 'upd';
+  d.setAttribute('role', 'status');
+  d.style.cssText = 'position:fixed;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);z-index:9999;background:#3a2a1a;color:#fff;border-radius:22px;padding:8px 8px 8px 16px;font:700 14px Nunito,sans-serif;display:flex;gap:10px;align-items:center;box-shadow:0 4px 14px rgba(0,0,0,.25);max-width:92vw';
+  d.innerHTML = '<span>New version ' + esc(newVer) + ' is ready</span><button style="border:0;border-radius:16px;padding:6px 14px;background:#ffcc33;color:#3a2a1a;font:800 14px Nunito,sans-serif">Update</button><button aria-label="Not now" style="border:0;background:none;color:#fff;font:800 18px Nunito,sans-serif;padding:0 6px">×</button>';
+  const [up, no] = d.querySelectorAll('button');
+  up.onclick = () => { track('update-' + newVer); location.replace(location.pathname + '?v=' + encodeURIComponent(newVer)); };
+  no.onclick = () => d.remove();
+  document.body.appendChild(d);
+}
+function checkUpdate() {
+  if (!/(^|\.)github\.io$/.test(location.hostname) || /[?&]nostats=1/.test(location.search)) return Promise.resolve(null);
+  return fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => { if (j && j.v && cmpVer(j.v, APP_VER) > 0) { newVer = j.v; showUpdate(); } return newVer; })
+    .catch(() => null);
+}
 const joinParam = (() => { try { return (new URLSearchParams(location.search).get('join') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); } catch (e) { return ''; } })();
 
 // test hooks
 window.__huat = { get S() { return S; }, set S(v) { S = v; }, act, H, next, sync, renderAll, placeAll, buildBoard, get busy() { return busy; }, get NET() { return NET; }, onlineSheet };
 setup();
 if (joinParam) onlineSheet(joinParam);
+checkUpdate();
 }

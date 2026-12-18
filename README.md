@@ -14,7 +14,12 @@ Tick **Steady rent** in Custom Game for a 10- or 25-round game. Leave it off for
 
 Each round ends with a bank payment to every player for their unmortgaged homes. The payment is based on list price, rounded to the nearest $10k per home. A single property earns 1%, a complete set earns 2%, one to four storeys earn 3–6%, and a tower earns 8%. Buildings of three storeys or more charge about 35% less landing rent. News and final-round multipliers affect landing rent only.
 
-### What's new in 1.7.5
+### What's new in 1.7.6
+- Online rooms now link through a relay first, the way most online games work, so they work on 4G and any wifi. There are two separate public relays, and the direct phone-to-phone link is kept as a last backup.
+- The game checks for a newer version when it opens and offers a one-tap Update, so both phones play the same version.
+- If two phones are on different versions, the join screen says so plainly.
+
+## What's new in 1.7.5
 - Win tally names and scores are readable on the home screen (they were white on white).
 - When joining or hosting online fails, a small line under the message shows the version and which link failed, to help find the cause.
 - The host's room shows whether the backup relay is ready.

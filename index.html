@@ -4085,13 +4085,28 @@ const verErr = (v) => Object.assign(new Error('version'), { type: 'version', hos
 const bothNet = {
   async host(code, onConn) {
     const tag = (via) => (c) => { c.via = via; onConn(c); };
-    const all = await Promise.allSettled([relayNet.host(code, tag('relay')), relayNet2.host(code, tag('relay')), peerNet.host(code, tag('direct'))]);
-    const [r1, r2, d] = all;
+    // The second relay joins in the background, so a slow or blocked one never holds up the room.
+    let closed = false, late = null;
+    const r2p = relayNet2.host(code, tag('relay'));
+    const r2q = Promise.race([r2p.then((v) => ({ v }), (e) => ({ e })), new Promise((r) => setTimeout(() => r({ wait: true }), 3000))]);
+    const [r1, d, r2] = await Promise.all([
+      relayNet.host(code, tag('relay')).then((v) => ({ status: 'fulfilled', value: v }), (e) => ({ status: 'rejected', reason: e })),
+      peerNet.host(code, tag('direct')).then((v) => ({ status: 'fulfilled', value: v }), (e) => ({ status: 'rejected', reason: e })),
+      r2q,
+    ]);
+    const all = [r1, d];
+    if (r2.v) all.push({ status: 'fulfilled', value: r2.v });
+    else if (r2.e) all.push({ status: 'rejected', reason: r2.e });
     const taken = all.some((x) => x.status === 'rejected' && x.reason && x.reason.type === 'unavailable-id');
-    if (taken) { all.forEach((x) => { if (x.status === 'fulfilled') x.value.close(); }); throw Object.assign(new Error('taken'), { type: 'unavailable-id' }); }
-    if (all.every((x) => x.status === 'rejected')) { const e = d.reason || new Error('network'); e.detail = 'host relay ' + errTag(r1.reason) + '/' + errTag(r2.reason) + ', direct ' + errTag(d.reason); throw e; }
-    const rooms = all.filter((x) => x.status === 'fulfilled').map((x) => x.value);
-    return { relay: r1.status === 'fulfilled' || r2.status === 'fulfilled', relays: (r1.status === 'fulfilled' ? 1 : 0) + (r2.status === 'fulfilled' ? 1 : 0), direct: d.status === 'fulfilled', close: () => rooms.forEach((x) => x.close()) };
+    const shut = () => { closed = true; all.forEach((x) => { if (x.status === 'fulfilled') x.value.close(); }); if (late) late.close(); };
+    if (taken) { shut(); r2p.then((x) => x.close(), () => {}); throw Object.assign(new Error('taken'), { type: 'unavailable-id' }); }
+    if (r1.status === 'rejected' && d.status === 'rejected' && !r2.v) {
+      r2p.then((x) => x.close(), () => {});
+      const e = d.reason || new Error('network'); e.detail = 'host relay ' + errTag(r1.reason) + '/' + (r2.e ? errTag(r2.e) : 'slow') + ', direct ' + errTag(d.reason); throw e;
+    }
+    const room = { relay: r1.status === 'fulfilled' || !!r2.v, relays: (r1.status === 'fulfilled' ? 1 : 0) + (r2.v ? 1 : 0), direct: d.status === 'fulfilled', close: shut };
+    if (r2.wait) r2p.then((x) => { if (closed) x.close(); else { late = x; room.relays++; room.relay = true; if (room.onChange) room.onChange(); } }, () => {});
+    return room;
   },
   async join(code) {
     const q = location.search;
@@ -4216,6 +4231,7 @@ async function hostRoom(name, token) {
   }
   if (!room) throw new Error('busy');
   NET = { host: true, code, room, relayOk: !!(room && room.relay), relays: (room && room.relays) || 0, name, token, me: 0, guests: [], pend: [], bots: 0, started: false };
+  if (room) room.onChange = () => { if (NET && NET.room === room) { NET.relays = room.relays; NET.relayOk = true; if (!NET.started) drawLobby(); } };
   track('online-host', 'Hosted a room');
   drawLobby();
 }
